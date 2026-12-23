@@ -32,9 +32,16 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
       - name: Unit and integration tests
-        run: npm test
+        shell: bash
+        run: npm test 2>&1 | tee test.log
       - name: Browser tests (Chrome to Chrome, direct and relay)
-        run: npm run test:e2e
+        shell: bash
+        run: npm run test:e2e 2>&1 | tee test.log
+      - name: Report failures
+        if: failure()
+        run: |
+          text=$(grep -A 25 '^not ok' test.log | head -c 3000 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Failed tests::$text"
 
   container:
     runs-on: ubuntu-latest
