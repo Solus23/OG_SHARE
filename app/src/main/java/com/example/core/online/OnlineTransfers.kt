@@ -230,13 +230,13 @@ internal class OnlineTransfers(
     private suspend fun tell(message: Map<String, Any?>) = link().sendControl(message)
     private fun post(message: Map<String, Any?>) = scope.launch { tell(message) }
 
-    suspend fun linkChanged(state: OnlineLinkState) {
+    fun linkChanged(state: OnlineLinkState) {
         unacked.clear()
         if (state == OnlineLinkState.CONNECTED) {
             activeLanes = 1
-            for (t in unfinished()) {
-                if (t.sending) sendOffer(t) else t.ref = null // Valid again once the peer re-offers it on this link.
-            }
+            val (outgoing, incoming) = unfinished().partition { it.sending }
+            incoming.forEach { it.ref = null } // Valid again once the peer re-offers it on this link.
+            if (outgoing.isNotEmpty()) scope.launch { outgoing.forEach { if (!it.status.finished) sendOffer(it) } }
             return
         }
         for (t in unfinished()) {
@@ -608,9 +608,11 @@ internal class OnlineTransfers(
             "reject" -> if (t.sending) finish(t, OnlineTransferStatus.REJECTED)
             "ack" -> {
                 val block = message.int("b")
-                if (!t.sending || t.status.finished || file == null || !file.started || block !in 0 until file.next || file.done.get(block)) return
-                file.done.set(block)
+                if (!t.sending || t.status.finished || file == null || !file.started || block !in 0 until file.next) return
+                // A block can be confirmed twice after a reconnect. Each confirmation frees its place in the window.
                 unacked -= Triple(t.ref, f, block)
+                if (file.done.get(block)) return wake()
+                file.done.set(block)
                 t.progress(file.blockSize(block).toLong())
                 maybeEnd(t, f)
                 wake()

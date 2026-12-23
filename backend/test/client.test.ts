@@ -182,7 +182,7 @@ test('WebRTC failure falls back to the encrypted relay', async () => {
 test('an interrupted transfer resumes from the blocks already received', async () => {
   let written = 0;
   let cut: (() => void) | null = null;
-  const hooks = { write: async () => { if (++written === 5) cut?.(); await new Promise((r) => setTimeout(r, 5)); } };
+  const hooks = { write: async () => { if ([5, 12, 19].includes(++written)) cut?.(); await new Promise((r) => setTimeout(r, 5)); } };
   const [a, b] = await Promise.all([makeClient('A'), makeClient('B', { hooks })]);
   const { peerA, peerB } = await link(a, b);
   cut = () => { for (const s of peerB.link.attempt.relaySockets) s.close(); };
@@ -194,7 +194,7 @@ test('an interrupted transfer resumes from the blocks already received', async (
   await peerB.transfers.accept(incoming);
   await until(() => sent.finished && incoming.finished, 'recovery', 40_000);
   assert.equal(sent.status, 'completed');
-  assert.ok(states.includes('interrupted'));
+  assert.equal(states.filter((s, i) => s === 'interrupted' && states[i - 1] !== s).length, 3);
   assert.ok(b.received.get('big')!.equals(data));
   assert.equal(written, 24, 'no block was written twice');
 });

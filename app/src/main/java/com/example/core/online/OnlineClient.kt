@@ -353,10 +353,9 @@ class OnlineClient(
             allowRelay = config.allowRelay,
             listener = object : OnlineLink.Listener {
                 override fun onLinkState(state: OnlineLinkState) {
-                    scope.launch {
-                        if (peer.link.state == state) peer.transfers.linkChanged(state)
-                        publish()
-                    }
+                    // Not deferred: the peer's next offer may already be queued behind this change.
+                    peer.transfers.linkChanged(state)
+                    scope.launch { publish() }
                 }
 
                 override suspend fun onControl(message: Map<String, Any?>) = peer.transfers.control(message)

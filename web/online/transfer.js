@@ -501,9 +501,11 @@ export class TransferManager extends Emitter {
         if (t.direction === 'send') this.finish(t, 'rejected');
         return;
       case 'ack': {
-        if (t.direction !== 'send' || t.finished || !file?.sent || message.b >= file.sent.next || file.acked.has(message.b)) return;
-        file.acked.add(message.b);
+        if (t.direction !== 'send' || t.finished || !file?.sent || message.b >= file.sent.next) return;
+        // A block can be confirmed twice after a reconnect. Each confirmation frees its place in the window.
         this.unacked.delete(`${t.ref}:${message.f}:${message.b}`);
+        if (file.acked.has(message.b)) return this.wake();
+        file.acked.add(message.b);
         t.progress(Math.min(BLOCK, file.size - message.b * BLOCK));
         await this.maybeEnd(t, message.f);
         return this.wake();
