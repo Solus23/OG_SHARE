@@ -20,6 +20,11 @@ android {
     versionName = "1.0.0-m1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Default online server of this build (wss://...). Empty keeps the app offline until the user enters one.
+    val onlineServer = providers.environmentVariable("OG_ONLINE_SERVER_URL").getOrElse("")
+    require(onlineServer.isEmpty() || Regex("wss://[\\w.:/-]+").matches(onlineServer)) { "OG_ONLINE_SERVER_URL must be a wss:// address" }
+    buildConfigField("String", "ONLINE_SERVER_URL", "\"$onlineServer\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -123,7 +128,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
-  // implementation(libs.okhttp)
+  implementation(libs.okhttp) // HTTPS and WebSocket client for the optional online mode
+  implementation(libs.webrtc.android) // Direct online connections (data channels only)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

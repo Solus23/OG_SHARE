@@ -11,6 +11,8 @@ export interface Config {
   /** Public https origin of this service. Null only in development/test. */
   publicUrl: URL | null;
   allowedOrigins: ReadonlySet<string>;
+  /** Public origin of the website whose /connect page opens invitation links. */
+  webUrl: string | null;
   trustProxyHops: number;
   stunUrls: string[];
   turnUrls: string[];
@@ -85,6 +87,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!env.DATA_DIR) throw new ConfigError('DATA_DIR must point at a persistent volume');
   }
 
+  // When this service also serves the website, invitation links can point here.
+  const webUrl = env.WEB_URL ? URL.parse(env.WEB_URL) : env.STATIC_DIR ? publicUrl : null;
+  if (env.WEB_URL && (!webUrl || (hosted && webUrl.protocol !== 'https:'))) throw new ConfigError('WEB_URL must be an https:// URL');
+
   const stunUrls = list(env.STUN_URLS ?? 'stun:stun.l.google.com:19302');
   const turnUrls = list(env.TURN_URLS);
   if (!stunUrls.every((u) => /^stuns?:/.test(u))) throw new ConfigError('STUN_URLS entries must start with stun: or stuns:');
@@ -107,6 +113,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dbPath: env.DATA_DIR ? path.join(env.DATA_DIR, 'ogshare.sqlite') : ':memory:',
     publicUrl,
     allowedOrigins: origins(env.ALLOWED_ORIGINS),
+    webUrl: webUrl?.origin ?? null,
     trustProxyHops: int(env, 'TRUST_PROXY_HOPS', 0, 0, 5),
     stunUrls,
     turnUrls,

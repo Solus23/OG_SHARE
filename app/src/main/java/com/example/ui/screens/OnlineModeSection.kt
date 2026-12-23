@@ -30,6 +30,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.core.online.OnlineServerState
+import com.example.core.online.OnlineSnapshot
+import com.example.data.local.OgPreferences
 import com.example.ui.components.NeoCard
 import com.example.ui.components.NeoInsetPanel
 import com.example.ui.components.OgPrimaryButton
@@ -45,13 +48,40 @@ data class OnlineModeUiState(
     val relayUrl: String = "",
     val signalingNote: String? = null,
     val relayNote: String? = null,
-    val connectionNote: String = "Offline-first mode active. No online server connected (ready for Arena.ai)."
-)
+    val connectionNote: String = "Offline-first mode active. No online server connected.",
+    val server: OnlineServerState = OnlineServerState.OFF,
+    val relayAllowed: Boolean = false
+) {
+    companion object {
+        /** Describes only what the client has actually observed. */
+        fun from(
+            prefs: OgPreferences,
+            online: OnlineSnapshot,
+            signalingNote: String?,
+            relayNote: String?,
+            checkNote: String?
+        ) = OnlineModeUiState(
+            onlineModeEnabled = prefs.onlineEnabled,
+            signalingUrl = prefs.onlineServerUrl,
+            relayUrl = prefs.onlineRelayUrl,
+            signalingNote = signalingNote,
+            relayNote = relayNote,
+            connectionNote = checkNote ?: when {
+                !prefs.onlineEnabled -> OnlineModeUiState().connectionNote
+                prefs.onlineServerUrl.isBlank() -> "No online server connected. Enter a server address below."
+                online.server == OnlineServerState.ONLINE -> "Signed in with this device's key. Start or join a session below."
+                online.server == OnlineServerState.REPLACED -> "This device is online in another place."
+                else -> "Connecting…" + online.serverProblem?.let { " Last attempt: $it." }.orEmpty()
+            },
+            server = online.server,
+            relayAllowed = prefs.allowRelayFallback
+        )
+    }
+}
 
 /**
  * UI/UX surface for Online P2P, Signaling, and Zero-Knowledge Encrypted Relay.
- * Intentionally does NOT create, connect, or simulate any live online backend.
- * Real signaling/relay connectivity will be wired externally in Arena.ai.
+ * Every status shown here comes from the online client; nothing is simulated.
  */
 @Composable
 fun OnlineModeSection(
@@ -72,14 +102,17 @@ fun OnlineModeSection(
 
     val headerBadge = when {
         !state.onlineModeEnabled -> "OFFLINE ONLY"
-        signalingValid && relayValid -> "UNCONNECTED · READY"
-        else -> "AWAITING BACKEND"
+        state.server == OnlineServerState.ONLINE -> "ONLINE"
+        state.signalingUrl.isBlank() -> "NO SERVER"
+        else -> "NOT CONNECTED"
     }
     val headerTone = when {
         !state.onlineModeEnabled -> StatusTone.NEUTRAL
-        signalingValid && relayValid -> StatusTone.INFO
+        state.server == OnlineServerState.ONLINE -> StatusTone.SUCCESS
         else -> StatusTone.WARNING
     }
+
+    val capability = if (state.server == OnlineServerState.ONLINE) "AVAILABLE" else "NEEDS SERVER"
 
     Column(
         modifier = modifier
@@ -111,12 +144,12 @@ fun OnlineModeSection(
                     )
                     Column {
                         Text(
-                            text = "Enable Online Mode (UI Preview)",
+                            text = "Enable Online Mode",
                             style = MaterialTheme.typography.titleSmall,
                             color = cs.onSurface
                         )
                         Text(
-                            text = "Offline LAN & TapConnect stay active without internet. Online signaling/relay connects via Arena.ai.",
+                            text = "Offline LAN & TapConnect stay active without internet. Online mode reaches devices on other networks.",
                             style = MaterialTheme.typography.bodySmall,
                             color = og.mutedText
                         )
@@ -153,8 +186,8 @@ fun OnlineModeSection(
                         )
                     }
                     StatusBadge(
-                        label = "NO SERVER",
-                        tone = StatusTone.WARNING
+                        label = headerBadge,
+                        tone = headerTone
                     )
                 }
             }
@@ -164,7 +197,7 @@ fun OnlineModeSection(
             OutlinedTextField(
                 value = signalingDraft,
                 onValueChange = { signalingDraft = it },
-                label = { Text("Signaling Server (wss://)") },
+                label = { Text("Online Server (wss://)") },
                 placeholder = { Text("wss://signal.example.org/osp") },
                 singleLine = true,
                 enabled = state.onlineModeEnabled,
@@ -197,7 +230,7 @@ fun OnlineModeSection(
             OutlinedTextField(
                 value = relayDraft,
                 onValueChange = { relayDraft = it },
-                label = { Text("Encrypted Relay Server (wss://)") },
+                label = { Text("Separate Relay Server (optional)") },
                 placeholder = { Text("wss://relay.example.org/osp") },
                 singleLine = true,
                 enabled = state.onlineModeEnabled,
@@ -228,7 +261,7 @@ fun OnlineModeSection(
             Spacer(modifier = Modifier.height(12.dp))
 
             OgPrimaryButton(
-                text = "Check Backend Status (Offline)",
+                text = "Check Server Status",
                 icon = Icons.Filled.SyncAlt,
                 enabled = state.onlineModeEnabled,
                 onClick = onCheckBackendStatus,
@@ -243,20 +276,20 @@ fun OnlineModeSection(
                 OnlineCapabilityRow(
                     icon = Icons.Filled.Public,
                     title = "Cross-Network P2P (STUN/TURN)",
-                    detail = "WebRTC / direct hole-punching negotiation UI ready",
-                    badge = "AWAITING BACKEND"
+                    detail = "Direct WebRTC connection, tried first",
+                    badge = capability
                 )
                 OnlineCapabilityRow(
                     icon = Icons.Filled.Lock,
                     title = "Zero-Knowledge Encrypted Relay",
                     detail = "End-to-end AES-256-GCM ciphertext only; no plaintext visible to relay",
-                    badge = "AWAITING BACKEND"
+                    badge = if (state.onlineModeEnabled && !state.relayAllowed) "TURNED OFF" else capability
                 )
                 OnlineCapabilityRow(
                     icon = Icons.Filled.Hub,
                     title = "Remote Room Codes & Approval Gate",
-                    detail = "Vercel hosts web downloads only — never signaling or file relay",
-                    badge = "ARENA.AI SCOPE"
+                    detail = "You approve every device before it joins",
+                    badge = capability
                 )
             }
         }

@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -39,6 +40,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.edition.VisualEditionProfile
+import com.example.core.online.OnlineController
 import com.example.core.platform.OgTapConnectNfcReader
 import com.example.ui.OgShareViewModel
 import com.example.ui.OgShareViewModelFactory
@@ -47,6 +49,7 @@ import com.example.ui.components.OgGlassBottomNav
 import com.example.ui.components.OgNavRail
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.OnlineSessionActions
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SharingScreen
 import com.example.ui.screens.TransfersScreen
@@ -56,10 +59,20 @@ import com.example.ui.theme.OgTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) openInvite(intent)
         enableEdgeToEdge()
         setContent {
             OgShareApp()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openInvite(intent)
+    }
+
+    private fun openInvite(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "ogshare") OnlineController.get(this).offerInvite(intent.dataString)
     }
 }
 
@@ -110,6 +123,19 @@ fun OgShareApp(
     val brandProfile by viewModel.brandProfile.collectAsStateWithLifecycle()
     val coordinatedAnimState by viewModel.coordinatedAnimState.collectAsStateWithLifecycle()
     val onlineModeState by viewModel.onlineModeState.collectAsStateWithLifecycle()
+    val onlineSession by viewModel.onlineSession.collectAsStateWithLifecycle()
+    val onlineInvite by viewModel.onlineInvite.collectAsStateWithLifecycle()
+    val onlineCatalogs by viewModel.onlineCatalogs.collectAsStateWithLifecycle()
+    val onlineActions = remember(viewModel) {
+        OnlineSessionActions(
+            run = viewModel::runOnline,
+            send = viewModel::sendOnline,
+            share = viewModel::shareOnline,
+            browse = viewModel::browseOnline,
+            joinInvite = viewModel::joinOnlineInvite,
+            dismissInvite = viewModel::dismissOnlineInvite
+        )
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentActivity = LocalContext.current as? android.app.Activity
@@ -148,6 +174,10 @@ fun OgShareApp(
 
     var currentDestination by rememberSaveable { mutableStateOf(OgDestination.DISCOVER) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(onlineInvite) {
+        if (onlineInvite != null) currentDestination = OgDestination.SHARING
+    }
 
     LaunchedEffect(statusBanner) {
         val message = statusBanner ?: return@LaunchedEffect
@@ -305,6 +335,10 @@ fun OgShareApp(
                                     onValidateOnlineSignalingUrl = viewModel::validateOnlineSignalingUrl,
                                     onValidateOnlineRelayUrl = viewModel::validateOnlineRelayUrl,
                                     onCheckOnlineBackendStatus = viewModel::checkOnlineBackendStatus,
+                                    onlineSession = onlineSession,
+                                    onlineInvite = onlineInvite,
+                                    onlineCatalogs = onlineCatalogs,
+                                    onlineActions = onlineActions,
                                     onCreateRoom = viewModel::createSharingRoom,
                                     onDeleteRoom = viewModel::deleteSharingRoom,
                                     onToggleApproval = viewModel::setRequireApproval,

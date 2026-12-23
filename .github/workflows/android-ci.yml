@@ -8,6 +8,7 @@ on:
       - '*.kts'
       - 'web/online/**'
       - 'backend/src/**'
+      - 'backend/test/**'
       - '.github/workflows/android-ci.yml'
       - '.github/scripts/**'
   pull_request:
@@ -38,6 +39,16 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # The interoperability test runs the real backend and the website's client library.
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
       - name: Create a throwaway debug keystore
         run: |
           [ -f debug.keystore ] || keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
@@ -45,6 +56,8 @@ jobs:
 
       - name: Run unit and Robolectric tests
         shell: bash
+        env:
+          OG_INTEROP: '1'
         run: ./gradlew :app:testDebugUnitTest --no-daemon --continue 2>&1 | tee gradle.log
 
       - name: Build Debug APK

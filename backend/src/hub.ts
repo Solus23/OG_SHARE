@@ -148,6 +148,8 @@ export class Hub {
       iceServers: iceServers(this.config, device.id),
       relayEnabled: this.config.relayEnabled,
       maxRelayLanes: RELAY_MAX_LANES,
+      relaySessionQuotaMb: Math.floor(this.config.relaySessionQuotaBytes / (1024 * 1024)),
+      ...(this.config.webUrl ? { webUrl: this.config.webUrl } : {}),
       serverTimeMs: Date.now(),
     }, envelope.requestId);
     if (!previous) this.presenceChanged(device.id, true);

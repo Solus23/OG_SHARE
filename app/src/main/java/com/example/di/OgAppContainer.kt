@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.core.engine.FileHyperResumeStore
 import com.example.core.engine.HyperFlowEngine
 import com.example.core.engine.HyperResumeStore
+import com.example.core.online.OnlineController
 import com.example.core.platform.AndroidDiscoveryAdapter
 import com.example.core.security.AndroidKeystoreIdentityManager
 import com.example.core.security.IdentityKeyProvider
@@ -26,6 +27,7 @@ interface OgAppDependencies {
     val relayClient: EncryptedRelayClient
     val hyperResumeStore: HyperResumeStore
     val hyperFlowEngine: HyperFlowEngine
+    val onlineController: OnlineController
 }
 
 class DefaultOgAppContainer(application: Application) : OgAppDependencies {
@@ -50,6 +52,10 @@ class DefaultOgAppContainer(application: Application) : OgAppDependencies {
 
     override val relayClient: EncryptedRelayClient by lazy {
         UnconfiguredEncryptedRelayClient()
+    }
+
+    override val onlineController: OnlineController by lazy {
+        OnlineController.get(application)
     }
 
     override val hyperResumeStore: HyperResumeStore by lazy {

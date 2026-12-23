@@ -52,6 +52,10 @@ import com.example.core.edgedrop.EdgeDropSessionState
 import com.example.core.edgedrop.EdgeZone
 import com.example.core.transport.OspTransportMode
 import com.example.core.transport.QrTurboPayload
+import com.example.core.online.OnlineCatalog
+import com.example.core.online.OnlineInvite
+import com.example.core.online.OnlineServerState
+import com.example.core.online.OnlineSnapshot
 import com.example.core.transport.RelayStatusSnapshot
 import com.example.data.local.OgPreferences
 import com.example.data.local.SharingRoomEntity
@@ -108,6 +112,10 @@ fun SharingScreen(
     onValidateOnlineSignalingUrl: (String) -> Unit,
     onValidateOnlineRelayUrl: (String) -> Unit,
     onCheckOnlineBackendStatus: () -> Unit,
+    onlineSession: OnlineSnapshot,
+    onlineInvite: OnlineInvite?,
+    onlineCatalogs: Map<String, OnlineCatalog>,
+    onlineActions: OnlineSessionActions,
     onCreateRoom: () -> Unit,
     onDeleteRoom: (String) -> Unit,
     onToggleApproval: (Boolean) -> Unit,
@@ -323,7 +331,7 @@ fun SharingScreen(
             )
         }
 
-        // Online P2P & Cloud Relay UI/UX (offline-first, reserved for Arena.ai)
+        // Online P2P & Cloud Relay UI/UX (offline-first; connects only when enabled)
         item {
             OnlineModeSection(
                 state = onlineModeState,
@@ -332,6 +340,19 @@ fun SharingScreen(
                 onValidateRelayUrl = onValidateOnlineRelayUrl,
                 onCheckBackendStatus = onCheckOnlineBackendStatus
             )
+        }
+
+        if (onlineInvite != null || (onlineModeState.onlineModeEnabled && onlineSession.server == OnlineServerState.ONLINE) || onlineSession.session != null) {
+            item {
+                OnlineSessionSection(
+                    state = onlineSession,
+                    invite = onlineInvite,
+                    onlineReady = onlineSession.server == OnlineServerState.ONLINE,
+                    catalogs = onlineCatalogs,
+                    actions = onlineActions,
+                    onCopyNotice = onCopyNotice
+                )
+            }
         }
     }
 
