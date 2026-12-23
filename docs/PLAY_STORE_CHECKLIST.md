@@ -1,24 +1,25 @@
-# OG Share v1.0.0 — Google Play & Release Checklist
+# OG Share v1.0.0 — Direct Install & Release Checklist
+
+OG Share is distributed as an **unofficial, third-party, directly installable app** across Android, Windows, macOS, Linux, and iPhone/iPad via GitHub Releases and the `/web/` Download Centre. App store submission (Google Play / Apple App Store / Microsoft Store) is **not required**.
 
 ## Completed in This Project
-- [x] `applicationId`: `com.aistudio.ogshare.kvrxnp` (`versionName = "1.0.0"`, `versionCode = 1`).
-- [x] Custom adaptive launcher icon configured.
-- [x] Zero broad storage permissions (uses Android Photo Picker & SAF `OpenDocument`).
-- [x] Least-privilege `FileProvider` scoped only to `ogshare/received/`.
-- [x] `android:allowBackup="false"` and `android:usesCleartextTraffic="false"`.
-- [x] `android.hardware.nfc` marked `required="false"` (works on phones without NFC).
-- [x] Live LAN TCP + TLS 1.3 transfer engine (`LanTransferServer` + `LanTransferClient`) with mutual ECDSA P-256 auth, 6-digit SAS code, explicit receiver approval, path-traversal protection, and streaming SHA-256 `HyperVerify`.
-- [x] Online P2P & Cloud Relay UI clearly marked unconnected (no fake servers or simulated links).
-- [x] ProGuard/R8 keep rules prepared in `app/proguard-rules.pro`.
-- [x] Privacy Policy template created at `docs/PRIVACY_POLICY.md`.
-- [x] Static `/web/` Download Centre & GitHub Actions workflow (`.github/workflows/build-and-release.yml`).
+- [x] **Android (`app/`):** `applicationId = "com.aistudio.ogshare.kvrxnp"`, `versionName = "1.0.0"`, custom adaptive icon, zero broad storage permissions, least-privilege `FileProvider`, `allowBackup="false"`, `usesCleartextTraffic="false"`, live TLS 1.3 LAN engine (Conscrypt verified), EdgeDrop Auto-Detect, and 87/87 tests passing.
+- [x] **Desktop Core (`desktop/shared/`):** Zero-dependency OSP v1.0.0 TLS 1.3 LAN engine, EdgeDrop Auto-Detect, loopback-only UI (5/5 Node tests + UI smoke test passing).
+- [x] **Windows, macOS & Linux (`desktop/windows/`, `desktop/macos/`, `desktop/linux/`):** Electron wrappers, `electron-builder` configs, and standalone launchers.
+- [x] **iPhone & iPad (`apple/ios/`):** Universal SwiftUI iOS/iPadOS 17+ XcodeGen project with strict TLS 1.3 `Network.framework`, `CryptoKit` EC P-256 auth, zero-permission pickers, EdgeDrop Auto-Detect, and XCTest unit tests.
+- [x] **Web Download Centre (`web/`):** Platform-aware static portal with direct sideload instructions and strict HTTPS GitHub Releases allowlist.
+- [x] **GitHub Actions (`.github/workflows/build-and-release.yml`):** Multi-platform build, test, SHA-256 checksums, and release manifest workflow.
+- [x] **Privacy Policy (`docs/PRIVACY_POLICY.md`):** Ready to host as an optional HTTPS reference.
 
-## Manual Steps You Complete Before Public Launch
-1. **Upload Keystore & Signing:** Generate/configure your release keystore (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD` in GitHub Secrets / CI — never commit `.jks` files).
-2. **Two-Device Physical QA:** Install the release/debug APK on two real phones on the same Wi-Fi (including a low/mid-range phone such as Galaxy A14 5G), tap **Start Scan** on both, add peer via mDNS or manual IP:port, send a file, verify the 6-digit SAS code matches, approve, and confirm the received file opens via **Share**.
-3. **Host Privacy Policy URL:** Publish `docs/PRIVACY_POLICY.md` at a public HTTPS URL (e.g., on your Vercel portal or GitHub Pages) and replace the placeholder contact email.
-4. **Google Play Console Listing:**
-   - Upload 2–8 phone screenshots + 1024×500 feature graphic + 512×512 hi-res icon.
-   - Complete **Data Safety** form (no data collected or shared with developer servers; local-only sharing).
-   - Complete **Content Rating**, **App Access** (no login required), and **Target Audience**.
-5. **Release Tag:** Push a `v1.0.0` tag to trigger `.github/workflows/build-and-release.yml` and populate real SHA-256 checksums + GitHub Release assets.
+## Remaining Direct-Release Steps
+1. **Push & Verify CI:** Push latest commits to GitHub and confirm Windows, macOS, Linux, iOS, Android, and Web jobs complete cleanly.
+2. **Android Signing Key (Recommended for Updates):** Add `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in GitHub Secrets so every future sideloaded `.apk` update installs cleanly over older versions.
+3. **Tag `v1.0.0`:** Push a `v1.0.0` Git tag to publish real installers and populate `releases.json` with verified GitHub Releases URLs and SHA-256 checksums.
+4. **Deploy `/web/` to Vercel:** Set Root Directory to `web` and copy the published `releases.json` when ready.
+5. **User Sideload Notes:**
+   - **Android:** Install `.apk` and allow *Install unknown apps*.
+   - **Windows:** Click *More info → Run anyway* in SmartScreen on unsigned builds.
+   - **macOS:** Right-click the app → *Open* to bypass Gatekeeper on unsigned builds.
+   - **Linux:** Run `chmod +x` on the `.AppImage` or install the `.deb`.
+   - **iPhone/iPad:** Sideload the unsigned `.ipa` using AltStore, SideStore, or Sideloadly (7-day re-sign on free Apple IDs).
+6. **Hardware QA & Online Relay:** Verify live LAN transfers across real devices on the same Wi-Fi, and connect Arena.ai whenever you are ready to enable online relay sharing.

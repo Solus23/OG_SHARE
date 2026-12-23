@@ -1,4 +1,4 @@
-# OG Share for macOS
+# OG Share for macOS (Unofficial Direct Install)
 
 Native Electron desktop wrapper for the shared OSP v1.0.0 TLS 1.3 LAN engine and EdgeDrop Auto-Detect receiver (`../shared/`).
 
@@ -7,6 +7,7 @@ Native Electron desktop wrapper for the shared OSP v1.0.0 TLS 1.3 LAN engine and
 2. `npm install`
 3. `CSC_IDENTITY_AUTO_DISCOVERY=false npm run dist` (unsigned/ad-hoc `.dmg` & `.zip` for Apple Silicon and Intel).
 
-## Honest Notes
-- Public distribution without Gatekeeper warnings requires your Apple Developer ID certificate and notarization secrets in GitHub Actions.
+## Direct Install Notes
+- Unsigned/ad-hoc direct builds trigger Gatekeeper on first launch: **right-click the app → Open** to launch.
+- Or run standalone without packaging (requires Node.js 20+): `./Start-OG-Share.command` or `npm run start:browser`.
 - Online relay features remain unconnected (reserved for Arena.ai).

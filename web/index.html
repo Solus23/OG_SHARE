@@ -21,6 +21,7 @@
       <nav class="topnav" aria-label="Primary">
         <a href="#recommended">Download</a>
         <a href="#editions">All Editions</a>
+        <a href="#install-guide">Install Guide</a>
         <a href="#online-boundary">Architecture</a>
       </nav>
     </div>
@@ -28,11 +29,11 @@
 
   <main class="container">
     <section class="hero">
-      <p class="eyebrow">OFFLINE-FIRST · HYPERFLOW · VERIFIED CHECKSUMS</p>
-      <h1>Choose the right <span class="accent">OG Share</span> edition for your device</h1>
+      <p class="eyebrow">UNOFFICIAL THIRD-PARTY · DIRECT INSTALL · OFFLINE-FIRST</p>
+      <h1>Install <span class="accent">OG Share</span> directly on any device</h1>
       <p class="hero-sub">
-        Downloads are served exclusively from verified GitHub Releases with SHA-256 checksums.
-        No fake links, no trackers, and no cloud relay hosted on this portal.
+        Unofficial, third-party builds distributed directly from GitHub Releases with SHA-256 checksums —
+        no app store required. No fake links, no trackers, and no cloud relay hosted on this portal.
       </p>
     </section>
 
@@ -58,6 +59,47 @@
         <span id="editions-count" class="badge badge-info">8 EDITIONS</span>
       </div>
       <div id="editions-grid" class="editions-grid"></div>
+    </section>
+
+    <section id="install-guide" class="section">
+      <div class="section-head">
+        <h2>Direct Install (Sideload) Guide</h2>
+        <span class="badge badge-info">NO STORE REQUIRED</span>
+      </div>
+      <div class="boundary-grid">
+        <article class="neo-card">
+          <h3>Android (.apk)</h3>
+          <p class="muted">
+            Download the APK from GitHub Releases, tap to open, and allow <em>Install unknown apps</em> for your browser or file manager.
+            Always install updates signed by the same release key.
+          </p>
+          <span class="badge badge-success">DIRECT SIDELOAD</span>
+        </article>
+        <article class="neo-card">
+          <h3>Windows &amp; macOS (.exe / .dmg)</h3>
+          <p class="muted">
+            Unsigned direct installers trigger standard OS warnings. On Windows click <em>More info → Run anyway</em> in SmartScreen.
+            On macOS right-click the app → <em>Open</em> to bypass Gatekeeper.
+          </p>
+          <span class="badge badge-warning">UNSIGNED PREVIEW</span>
+        </article>
+        <article class="neo-card">
+          <h3>Linux (.AppImage / .deb)</h3>
+          <p class="muted">
+            Run <code>chmod +x</code> on the AppImage and launch it directly, or install the <code>.deb</code> package on Debian/Ubuntu-based systems.
+            No store or signing prompts required.
+          </p>
+          <span class="badge badge-success">DIRECT INSTALL</span>
+        </article>
+        <article class="neo-card">
+          <h3>iPhone &amp; iPad (.ipa)</h3>
+          <p class="muted">
+            Because iOS restricts direct installs, sideload the unsigned <code>.ipa</code> using AltStore, SideStore, or Sideloadly.
+            Free Apple IDs require re-signing every 7 days.
+          </p>
+          <span class="badge badge-warning">ALTSTORE / SIDELOADLY</span>
+        </article>
+      </div>
     </section>
 
     <section id="online-boundary" class="section">
