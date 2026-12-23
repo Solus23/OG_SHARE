@@ -166,18 +166,15 @@ class OgShareViewModel(
     private val _activeQrTurbo = MutableStateFlow<QrTurboPayload?>(null)
     val activeQrTurbo: StateFlow<QrTurboPayload?> = _activeQrTurbo.asStateFlow()
 
-    val relayStatus: RelayStatusSnapshot
-        get() {
-            val online = onlineController.state.value
-            if (online.server != OnlineServerState.ONLINE) return relayClient.status()
-            val address = preferences.value.run { onlineRelayUrl.ifBlank { onlineServerUrl } }
-            return RelayStatusSnapshot(
-                serverConfigured = true,
-                endpointLabel = Uri.parse(address).host.orEmpty(),
-                maxSessionQuotaMb = online.relayQuotaMb ?: 0,
-                note = "Used only when no direct connection is possible. The relay sees ciphertext only."
-            )
-        }
+    val relayStatus: StateFlow<RelayStatusSnapshot> = combine(onlineController.state, preferences) { online, prefs ->
+        if (online.server != OnlineServerState.ONLINE) return@combine relayClient.status()
+        RelayStatusSnapshot(
+            serverConfigured = true,
+            endpointLabel = Uri.parse(prefs.run { onlineRelayUrl.ifBlank { onlineServerUrl } }).host.orEmpty(),
+            maxSessionQuotaMb = online.relayQuotaMb ?: 0,
+            note = "Used only when no direct connection is possible. The relay sees ciphertext only."
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), relayClient.status())
 
     private val _signalingValidationNote = MutableStateFlow<String?>(null)
     val signalingValidationNote: StateFlow<String?> = _signalingValidationNote.asStateFlow()

@@ -86,6 +86,7 @@ fun OgShareApp(
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val discovery by viewModel.discovery.collectAsStateWithLifecycle()
+    val relayStatus by viewModel.relayStatus.collectAsStateWithLifecycle()
     val libraryEntries by viewModel.libraryEntries.collectAsStateWithLifecycle()
     val manifests by viewModel.manifests.collectAsStateWithLifecycle()
     val trustedDevices by viewModel.trustedDevices.collectAsStateWithLifecycle()
@@ -306,7 +307,7 @@ fun OgShareApp(
                                     trustedDevices = trustedDevices,
                                     transportMode = transportMode,
                                     allowRelayFallback = allowRelayFallback,
-                                    relayStatus = viewModel.relayStatus,
+                                    relayStatus = relayStatus,
                                     activeQrTurbo = activeQrTurbo,
                                     signalingValidationNote = signalingValidationNote,
                                     onSetTransportMode = viewModel::setTransportMode,

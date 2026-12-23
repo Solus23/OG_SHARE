@@ -414,6 +414,10 @@ async function start() {
   clearStaleFiles().catch(() => {});
   render();
   arrivingInvite = parseInvite(location.hash);
+  if (arrivingInvite && /android/i.test(navigator.userAgent)) {
+    $('open-app-link').href = `ogshare://online${location.hash}`;
+    $('open-app').hidden = false;
+  }
   await client.connect().catch(() => notice('Cannot reach the OG Share server. Retrying.'));
 }
 

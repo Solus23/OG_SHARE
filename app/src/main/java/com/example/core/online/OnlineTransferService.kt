@@ -22,7 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /** Keeps running online transfers alive in the background and shows their measured progress. */
@@ -40,7 +39,7 @@ class OnlineTransferService : Service() {
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ogshare:online-transfer")
             .apply { acquire(MAX_WAKE_MS) }
         scope.launch {
-            controller.state.conflate().collect { state ->
+            controller.state.collect { state ->
                 if (!state.transferring) return@collect stopSelf()
                 getSystemService(NotificationManager::class.java).notify(PROGRESS_ID, progress(state))
                 delay(1000)

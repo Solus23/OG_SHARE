@@ -85,6 +85,7 @@ internal class OnlineLink(
         /** Candidates found before our SDP was sent; null once it is on its way. */
         var heldCandidates: ArrayList<Map<String, Any?>>? = ArrayList()
         val relaySockets = ArrayList<OnlineNetwork.Socket>()
+        var relayRequested = false
         var relayStarted = false
         var lanes: List<Lane> = emptyList()
         val inbound = ArrayList<Channel<ByteArray>>()
@@ -275,7 +276,8 @@ internal class OnlineLink(
     }
 
     private suspend fun requestRelay(current: Attempt) {
-        if (attempt !== current || current.relayStarted) return
+        if (attempt !== current || current.relayStarted || current.relayRequested) return
+        current.relayRequested = true
         try {
             if (!allowRelay) throw OnlineException("RELAY_NOT_ALLOWED", "A direct connection is not possible on this network and relay is turned off")
             dropDirect(current)
@@ -295,7 +297,10 @@ internal class OnlineLink(
         expect(RELAY_TIMEOUT_MS, "The encrypted relay did not connect")
         val sockets = arrayOfNulls<OnlineNetwork.Socket>(RELAY_DATA_LANES + 1)
         val relayLanes = List(sockets.size) { index ->
-            Lane(current.handshake.channel("relay|$index")) { record -> sockets[index]?.send(record) }
+            Lane(current.handshake.channel("relay|$index")) { record ->
+                // Dropping a record would silently break the sequence, so a missing socket is an error.
+                (sockets[index] ?: throw OnlineException("NETWORK", "The encrypted relay closed")).send(record)
+            }
         }
         val inbound = receivers(current, "relay", relayLanes)
         var open = 0
