@@ -39,6 +39,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.ogshare.ios
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+    scheme:
+      testTargets:
+        - OGShareTests
+      gatherCoverageData: false
   OGShareTests:
     type: bundle.unit-test
     platform: iOS
@@ -51,3 +57,5 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ogshare.ios.tests
         CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""

@@ -2,6 +2,8 @@
   "name": "og-share-macos",
   "version": "1.0.0",
   "description": "OG Share macOS Companion (OSP v1.0.0 TLS 1.3 LAN + EdgeDrop Auto-Detect)",
+  "author": "OG Share",
+  "homepage": "https://github.com/ogshare",
   "main": "main.js",
   "private": true,
   "scripts": {

@@ -2,6 +2,8 @@
   "name": "og-share-linux",
   "version": "1.0.0",
   "description": "OG Share Linux Companion (OSP v1.0.0 TLS 1.3 LAN + EdgeDrop Auto-Detect)",
+  "author": "OG Share <support@ogshare.example>",
+  "homepage": "https://github.com/ogshare",
   "main": "main.js",
   "private": true,
   "scripts": {

@@ -43,14 +43,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools'
-
       - name: Accept Android SDK licenses
         shell: bash
-        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+        run: |
+          set +o pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(command -v sdkmanager || ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1 || true)"
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          fi
 
       - name: Ensure gradlew is executable
         shell: bash
@@ -123,7 +126,7 @@ jobs:
           if ls app/build/outputs/bundle/release/*.aab >/dev/null 2>&1; then
             cp app/build/outputs/bundle/release/*.aab dist/android/og-share-android-release.aab
           fi
-          (cd dist/android && sha256sum *.apk *.aab 2>/dev/null || sha256sum *.apk) > dist/android/SHA256SUMS-android.txt
+          (cd dist/android && find . -maxdepth 1 -type f \( -name '*.apk' -o -name '*.aab' \) -print0 | sort -z | xargs -0 sha256sum | sed 's| \./| |') > dist/android/SHA256SUMS-android.txt
           cat dist/android/SHA256SUMS-android.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Android artifacts
@@ -229,7 +232,7 @@ jobs:
           npm run dist
           mkdir -p ../../dist/windows
           cp dist/*.exe ../../dist/windows/
-          (cd ../../dist/windows && sha256sum * > SHA256SUMS-windows.txt)
+          (cd ../../dist/windows && sha256sum *.exe > SHA256SUMS-windows.txt)
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
@@ -264,7 +267,7 @@ jobs:
           npm run dist
           mkdir -p ../../dist/macos
           cp dist/*.dmg dist/*.zip ../../dist/macos/
-          (cd ../../dist/macos && shasum -a 256 * > SHA256SUMS-macos.txt)
+          (cd ../../dist/macos && shasum -a 256 *.dmg *.zip > SHA256SUMS-macos.txt)
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
@@ -297,7 +300,7 @@ jobs:
           npm run dist
           mkdir -p ../../dist/linux
           cp dist/*.AppImage dist/*.deb ../../dist/linux/
-          (cd ../../dist/linux && sha256sum * > SHA256SUMS-linux.txt)
+          (cd ../../dist/linux && sha256sum *.AppImage *.deb > SHA256SUMS-linux.txt)
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
@@ -307,7 +310,7 @@ jobs:
           if-no-files-found: error
 
   apple-ios:
-    name: iPhone & iPadOS (XcodeGen + Tests + Unsigned Archive)
+    name: iPhone & iPadOS (XcodeGen + Tests + Unsigned IPA)
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -331,9 +334,11 @@ jobs:
             -project OGShare.xcodeproj \
             -scheme OGShare \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
 
-      - name: Build unsigned iOS/iPadOS Release bundle
+      - name: Build unsigned iOS/iPadOS Release IPA
         working-directory: apple/ios
         shell: bash
         run: |
@@ -343,7 +348,9 @@ jobs:
             -sdk iphoneos \
             -configuration Release \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
           mkdir -p ../../dist/ios/Payload
           cp -r build/Build/Products/Release-iphoneos/OGShare.app ../../dist/ios/Payload/
           (cd ../../dist/ios && zip -r og-share-ios-unsigned.ipa Payload && rm -rf Payload && shasum -a 256 og-share-ios-unsigned.ipa > SHA256SUMS-ios.txt)

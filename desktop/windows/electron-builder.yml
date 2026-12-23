@@ -8,6 +8,7 @@ files:
   - package.json
   - shared/**/*
 win:
+  signAndEditExecutable: false
   target:
     - target: nsis
       arch:
