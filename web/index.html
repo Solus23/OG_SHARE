@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>OG Share — Download Centre</title>
+  <meta name="description" content="Platform-aware OG Share download portal. Direct offline-first sharing via OSP v1.0 with SHA-256 verified GitHub Releases.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">OG</span>
+        <div>
+          <span class="brand-name">OG Share</span>
+          <span class="brand-proto">OSP v1.0.0</span>
+        </div>
+      </div>
+      <nav class="topnav" aria-label="Primary">
+        <a href="#recommended">Download</a>
+        <a href="#editions">All Editions</a>
+        <a href="#online-boundary">Architecture</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <p class="eyebrow">OFFLINE-FIRST · HYPERFLOW · VERIFIED CHECKSUMS</p>
+      <h1>Choose the right <span class="accent">OG Share</span> edition for your device</h1>
+      <p class="hero-sub">
+        Downloads are served exclusively from verified GitHub Releases with SHA-256 checksums.
+        No fake links, no trackers, and no cloud relay hosted on this portal.
+      </p>
+    </section>
+
+    <section id="recommended" class="recommended-panel" aria-live="polite">
+      <div class="panel-header">
+        <div>
+          <p class="label-small">AUTO-DETECTED PLATFORM</p>
+          <h2 id="detected-platform-label">Detecting device…</h2>
+        </div>
+        <span id="release-channel-badge" class="badge badge-neutral">CHECKING FEED</span>
+      </div>
+      <p id="recommended-reason" class="muted">Inspecting browser user agent to suggest a compatible edition. You can override this choice anytime.</p>
+      <div id="recommended-card" class="rec-card"></div>
+      <div class="override-row">
+        <span class="label-small">MANUAL OVERRIDE:</span>
+        <div id="platform-filters" class="chip-group" role="group" aria-label="Filter editions by platform"></div>
+      </div>
+    </section>
+
+    <section id="editions" class="section">
+      <div class="section-head">
+        <h2>All 8 Platform Editions</h2>
+        <span id="editions-count" class="badge badge-info">8 EDITIONS</span>
+      </div>
+      <div id="editions-grid" class="editions-grid"></div>
+    </section>
+
+    <section id="online-boundary" class="section">
+      <div class="section-head">
+        <h2>Online Mode &amp; Hosting Boundary</h2>
+        <span class="badge badge-warning">NO SERVER ON VERCEL</span>
+      </div>
+      <div class="boundary-grid">
+        <article class="neo-card">
+          <h3>This Portal (Vercel)</h3>
+          <p class="muted">
+            Static Download Centre and Web Receiver landing page only.
+            Never runs WebSocket signaling, STUN/TURN servers, or file relays.
+          </p>
+          <span class="badge badge-success">STATIC &amp; SAFE</span>
+        </article>
+        <article class="neo-card">
+          <h3>Online P2P &amp; Encrypted Relay</h3>
+          <p class="muted">
+            Cross-network discovery, room codes, and zero-knowledge ciphertext relay are reserved for
+            dedicated external infrastructure configured via Arena.ai.
+          </p>
+          <span class="badge badge-neutral">AWAITING BACKEND</span>
+        </article>
+        <article class="neo-card">
+          <h3>Security Verification</h3>
+          <p class="muted">
+            Every published installer URL is validated to HTTPS on GitHub Releases hosts only
+            (<code>github.com</code> / <code>objects.githubusercontent.com</code>) with 64-char SHA-256 checksums.
+          </p>
+          <span class="badge badge-info">HTTPS + SHA-256</span>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>OG Share · Protocol OSP v1.0.0 · Build artifacts via GitHub Actions</span>
+      <span id="toast" class="toast" role="status" aria-live="polite"></span>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

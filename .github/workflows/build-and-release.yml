@@ -1,0 +1,284 @@
+name: OG Share Multi-Platform Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'web/**'
+      - '.github/workflows/build-and-release.yml'
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Optional semantic version label (e.g. 1.0.0)'
+        required: false
+        default: 'dev'
+
+concurrency:
+  group: ogshare-multiplatform-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android (Tests + APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit & Robolectric tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build Android Debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Build Android Release APK (unsigned unless keystore secrets exist)
+        run: ./gradlew :app:assembleRelease --no-daemon
+        continue-on-error: true
+
+      - name: Collect Android artifacts & SHA-256 checksums
+        shell: bash
+        run: |
+          mkdir -p dist/android
+          cp app/build/outputs/apk/debug/*.apk dist/android/og-share-android-debug.apk
+          if ls app/build/outputs/apk/release/*.apk >/dev/null 2>&1; then
+            cp app/build/outputs/apk/release/*.apk dist/android/og-share-android-release.apk
+          fi
+          (cd dist/android && sha256sum *.apk > SHA256SUMS-android.txt)
+          cat dist/android/SHA256SUMS-android.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ogshare-android-apks
+          path: dist/android/
+          if-no-files-found: error
+
+  web-download-centre:
+    name: Web Download Centre (Validate + Package)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Validate static portal syntax & security policy
+        shell: bash
+        run: |
+          test -f web/index.html
+          test -f web/styles.css
+          test -f web/app.js
+          test -f web/vercel.json
+          test -f web/releases.json
+          node --check web/app.js
+          node -e "
+            const fs = require('fs');
+            JSON.parse(fs.readFileSync('web/vercel.json', 'utf8'));
+            const manifest = JSON.parse(fs.readFileSync('web/releases.json', 'utf8'));
+            const js = fs.readFileSync('web/app.js', 'utf8');
+            if (/\.innerHTML\s*=/.test(js)) {
+              throw new Error('Blocked unsafe innerHTML assignment in web/app.js');
+            }
+            for (const item of manifest.artifacts || []) {
+              if (item.url && !item.url.startsWith('https://github.com/')) {
+                throw new Error('Blocked non-GitHub-Releases HTTPS URL: ' + item.url);
+              }
+            }
+            console.log('Web Download Centre checks passed for', (manifest.artifacts || []).length, 'edition slots.');
+          "
+
+      - name: Upload Web Download Centre artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ogshare-web-portal
+          path: web/
+          if-no-files-found: error
+
+  desktop-windows:
+    name: Windows Companion (Conditional)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Windows companion source
+        id: check
+        shell: bash
+        run: |
+          if [ -d "desktop/windows" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Windows companion directory (desktop/windows) not yet added; skipping cleanly without fabricating installers." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build Windows companion
+        if: steps.check.outputs.present == 'true'
+        shell: bash
+        run: |
+          echo "Add Windows build/signing command for desktop/windows here (MSIX/EXE)." >> "$GITHUB_STEP_SUMMARY"
+
+  desktop-macos:
+    name: macOS Companion (Conditional)
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check macOS companion source
+        id: check
+        shell: bash
+        run: |
+          if [ -d "desktop/macos" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "macOS companion directory (desktop/macos) not yet added; skipping cleanly without fabricating DMG artifacts." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build macOS companion
+        if: steps.check.outputs.present == 'true'
+        shell: bash
+        run: |
+          echo "Add macOS Xcode/DMG build and Developer ID notarization steps for desktop/macos here." >> "$GITHUB_STEP_SUMMARY"
+
+  desktop-linux:
+    name: Linux Companion (Conditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Linux companion source
+        id: check
+        shell: bash
+        run: |
+          if [ -d "desktop/linux" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Linux companion directory (desktop/linux) not yet added; skipping cleanly without fabricating AppImage/DEB/RPM artifacts." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build Linux companion
+        if: steps.check.outputs.present == 'true'
+        shell: bash
+        run: |
+          echo "Add Linux AppImage/Flatpak/DEB/RPM packaging steps for desktop/linux here." >> "$GITHUB_STEP_SUMMARY"
+
+  apple-ios:
+    name: iOS & iPadOS (Conditional)
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Apple iOS/iPadOS source
+        id: check
+        shell: bash
+        run: |
+          if [ -d "apple/ios" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "iOS/iPadOS directory (apple/ios) not yet added; skipping cleanly (App Store / TestFlight signing required)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build iOS/iPadOS archive
+        if: steps.check.outputs.present == 'true'
+        shell: bash
+        run: |
+          echo "Add Xcode archive + App Store Connect upload steps for apple/ios here." >> "$GITHUB_STEP_SUMMARY"
+
+  publish-release:
+    name: Publish GitHub Release & Checksums
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, web-download-centre, desktop-windows, desktop-macos, desktop-linux, apple-ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ogshare-android-apks
+          path: release-assets/
+
+      - name: Generate consolidated SHA-256 & releases.json manifest
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd release-assets
+          rm -f SHA256SUMS*.txt
+          sha256sum * > SHA256SUMS.txt
+          node -e "
+            const fs = require('fs');
+            const tag = process.env.TAG;
+            const repo = process.env.REPO;
+            const base = 'https://github.com/' + repo + '/releases/download/' + tag + '/';
+            const sums = {};
+            for (const line of fs.readFileSync('SHA256SUMS.txt', 'utf8').trim().split('\n')) {
+              const [hash, file] = line.trim().split(/\s+/);
+              if (hash && file) sums[file] = hash;
+            }
+            const manifest = JSON.parse(fs.readFileSync('../web/releases.json', 'utf8'));
+            manifest.version = tag.replace(/^v/, '');
+            manifest.tag = tag;
+            manifest.channel = tag.includes('-') ? 'prerelease' : 'stable';
+            manifest.publishedAt = new Date().toISOString();
+            manifest.releasePageUrl = 'https://github.com/' + repo + '/releases/tag/' + tag;
+            const mapFile = {
+              ANDROID_PERFORMANCE: 'og-share-android-release.apk',
+              ANDROID_DEBUG: 'og-share-android-debug.apk'
+            };
+            for (const entry of manifest.artifacts) {
+              const candidate = entry.id === 'ANDROID_PERFORMANCE' && sums[mapFile.ANDROID_PERFORMANCE]
+                ? mapFile.ANDROID_PERFORMANCE
+                : (entry.id === 'ANDROID_PERFORMANCE' && sums[mapFile.ANDROID_DEBUG] ? mapFile.ANDROID_DEBUG : null);
+              if (candidate) {
+                entry.url = base + candidate;
+                entry.sha256 = sums[candidate];
+                entry.sizeBytes = fs.statSync(candidate).size;
+                entry.status = candidate.includes('debug') ? 'debug-build' : 'available';
+              }
+            }
+            fs.writeFileSync('releases.json', JSON.stringify(manifest, null, 2));
+          "
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/*

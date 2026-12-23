@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="og_void">#FF080B12</color>
+    <color name="og_deep_navy">#FF101827</color>
+    <color name="og_surface">#FF151F30</color>
+    <color name="og_elevated">#FF1C2940</color>
+    <color name="og_electric_blue">#FF287BFF</color>
+    <color name="og_cyan">#FF29D9F2</color>
+    <color name="og_ice_white">#FFEDF4FF</color>
+    <color name="og_muted">#FF8795AA</color>
+    <color name="og_success">#FF36D99A</color>
+    <color name="og_warning">#FFFFBE55</color>
+    <color name="og_error">#FFFF6474</color>
+    <color name="og_icon_bg">#FF0A111D</color>
+</resources>

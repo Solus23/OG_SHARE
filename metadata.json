@@ -1,0 +1,6 @@
+{
+  "name": "OG Share",
+  "description": "Independent universal local-first file-sharing ecosystem foundation (Milestone 1) featuring OSP protocol specs, HyperSplit chunk planning, mDNS nearby discovery, and neomorphic dark AMOLED UI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

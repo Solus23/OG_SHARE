@@ -1,11 +1,18 @@
-<div align="center">
+# OG Share
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+**OG Share** is an independent, local-first universal file-sharing ecosystem.
 
-  <h1>Built with AI Studio</h2>
+This repository currently hosts **Milestone 1 (M1)** of the **native Android application** built with Kotlin, Jetpack Compose, Material 3, Room, DataStore, and Moshi.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## What Is Implemented in M1
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+- **Approved Visual Identity**: Neomorphic AMOLED Dark (`#080B12` Void, `#151F30` Surface, `#287BFF` Electric Blue, `#29D9F2` Cyan) + separate Light theme, custom `Plus Jakarta Sans` / `Inter` / `JetBrains Mono` typography, custom adaptive launcher icon, and restricted glass chrome for Bottom Navigation and the **Three Islands** (`Discover`, `Transfer`, `Sharing`).
+- **5 Navigation Destinations**: Discover, Library (6 sections), Transfers, Sharing, Settings (6 sections).
+- **Real Platform Integrations**:
+  - Zero-permission Android Photo Picker & Storage Access Framework (`OpenMultipleDocuments`) with Coil thumbnails.
+  - Real `NsdManager` mDNS LAN discovery (`_ogshare._tcp.local`).
+  - Pure Kotlin ISO/IEC 18004 QR Code encoder for real scannable pairing & room invite codes.
+  - Active **HyperSplit** chunk offset planner & **HyperVerify** streaming SHA-256 verifier persisted as OSP v1.0.0 JSON manifests in Room.
+- **No Fake Data**: No fabricated nearby peers, no fake transfer progress, no bundled mock library files.
 
-</div>
+See `/docs/` for architecture, OSP protocol specification, security posture, and device compatibility.

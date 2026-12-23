@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "tag": null,
+  "channel": "development",
+  "publishedAt": null,
+  "releasePageUrl": null,
+  "note": "No signed public GitHub Release published yet. Artifacts remain null until built and uploaded by .github/workflows/build-and-release.yml.",
+  "artifacts": [
+    { "id": "ANDROID_PREMIUM", "url": null, "sha256": null, "sizeBytes": null, "status": "planned" },
+    { "id": "ANDROID_PERFORMANCE", "url": null, "sha256": null, "sizeBytes": null, "status": "planned" },
+    { "id": "ANDROID_COMPATIBILITY", "url": null, "sha256": null, "sizeBytes": null, "status": "planned" },
+    { "id": "IOS_IPADOS", "url": null, "sha256": null, "sizeBytes": null, "status": "planned" },
+    { "id": "WINDOWS", "url": null, "sha256": null, "sizeBytes": null, "status": "planned" },
+    { "id": "MACOS", "url": null, "sha256": null, "sizeBytes": null, "status": "planned" },
+    { "id": "LINUX", "url": null, "sha256": null, "sizeBytes": null, "status": "planned" },
+    { "id": "WEB_RECEIVER", "url": null, "sha256": null, "sizeBytes": null, "status": "planned" }
+  ]
+}
