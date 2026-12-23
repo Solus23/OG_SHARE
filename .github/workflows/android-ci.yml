@@ -2,7 +2,14 @@ name: OG Share Android CI
 
 on:
   push:
-    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.kts'
+      - 'web/online/**'
+      - 'backend/src/**'
+      - '.github/workflows/android-ci.yml'
+      - '.github/scripts/**'
   pull_request:
     branches: [main]
 
@@ -31,10 +38,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit and Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        shell: bash
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --continue 2>&1 | tee gradle.log
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        shell: bash
+        run: ./gradlew :app:assembleDebug --no-daemon 2>&1 | tee gradle.log
+
+      - name: Report failures
+        if: failure()
+        run: python3 .github/scripts/annotate_failures.py gradle.log
 
       - name: Upload test reports
         if: always()

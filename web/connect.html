@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex">
+  <title>OG Share — Share online</title>
+  <meta name="description" content="Send and receive files between any two devices over the internet with end-to-end encryption.">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./online/online.css">
+  <script type="module" src="./online/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand brand-link" href="./">
+        <span class="brand-mark" aria-hidden="true">OG</span>
+        <span class="brand-name">OG Share</span>
+      </a>
+      <span id="server-state" class="badge badge-neutral" role="status">Starting</span>
+    </div>
+  </header>
+
+  <main class="container online">
+    <div id="notice" class="notice" role="alert" hidden></div>
+
+    <section id="home" hidden>
+      <h1>Share online</h1>
+      <p class="hero-sub">Files are encrypted on your device and only the device you connect to can open them.</p>
+
+      <div class="start-grid">
+        <div class="recommended-panel">
+          <h2>Connect a device</h2>
+          <p class="muted">Get a link, QR code and number to open on the other device.</p>
+          <div class="actions">
+            <button id="create-pair" class="btn btn-primary" type="button">Create invitation</button>
+            <button id="create-room" class="btn btn-secondary" type="button">Create room for a group</button>
+          </div>
+        </div>
+        <form id="join-form" class="recommended-panel">
+          <h2>Join with a code</h2>
+          <label class="muted" for="join-code">Enter the code shown on the other device.</label>
+          <div class="actions">
+            <input id="join-code" class="field code-field" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required>
+            <button class="btn btn-primary" type="submit">Join</button>
+          </div>
+        </form>
+      </div>
+
+      <section id="contacts" class="section" hidden>
+        <h2>Saved devices</h2>
+        <ul id="contact-list" class="rows"></ul>
+      </section>
+
+      <details class="section settings">
+        <summary>Settings</summary>
+        <label class="setting">Device name <input id="device-name" class="field" maxlength="40"></label>
+        <label class="setting"><input id="allow-relay" type="checkbox"> Use the encrypted relay when devices cannot connect directly</label>
+        <label class="setting"><input id="keep-history" type="checkbox"> Keep a transfer history on the server (sizes and results, never file names)</label>
+        <button id="save-settings" class="btn btn-secondary" type="button">Save settings</button>
+        <div id="history"></div>
+      </details>
+    </section>
+
+    <section id="session" hidden></section>
+  </main>
+</body>
+</html>
