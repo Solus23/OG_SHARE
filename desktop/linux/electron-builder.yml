@@ -1,0 +1,23 @@
+appId: com.ogshare.desktop.linux
+productName: OG Share
+directories:
+  output: dist
+files:
+  - main.js
+  - standalone.js
+  - package.json
+  - shared/**/*
+linux:
+  category: Utility
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  maintainer: OG Share <support@ogshare.example>
+appImage:
+  artifactName: og-share-linux-x64-${version}.${ext}
+deb:
+  artifactName: og-share-linux-amd64-${version}.${ext}
