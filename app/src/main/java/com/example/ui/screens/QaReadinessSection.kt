@@ -41,7 +41,7 @@ fun QaReadinessSection(
     ) {
         OgSectionHeader(
             title = "Security & QA Readiness",
-            badge = "M14 AUDIT",
+            badge = "AUDIT",
             badgeTone = StatusTone.INFO
         )
 

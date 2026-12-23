@@ -133,6 +133,27 @@ class OgRepository(
         }
     }
 
+    suspend fun recordTransferManifest(
+        manifest: com.example.core.protocol.OspTransferManifest,
+        status: String
+    ) {
+        dao.upsertManifest(
+            TransferManifestEntity(
+                transferId = manifest.transferId,
+                fileName = manifest.fileName,
+                mimeType = manifest.mimeType,
+                totalSizeBytes = manifest.totalSizeBytes,
+                chunkSizeBytes = manifest.chunkSizeBytes,
+                chunkCount = manifest.chunkCount,
+                sha256Hex = manifest.sha256Hex,
+                recommendedStreams = 1,
+                manifestJson = OspProtocol.manifestToJson(manifest),
+                status = status,
+                createdAtMs = manifest.createdAtMs
+            )
+        )
+    }
+
     suspend fun deleteManifest(id: String) {
         dao.deleteManifest(id)
     }

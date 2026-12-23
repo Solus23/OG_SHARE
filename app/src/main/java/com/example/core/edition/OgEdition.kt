@@ -71,7 +71,7 @@ object OgEditionRegistry {
             visualSummary = "Neomorphism primary, restrained glass islands & bottom dock, crisp blue/cyan glow",
             targetHardware = "Entry-level & mid-range Android devices (Samsung Galaxy A14 5G reference)",
             requiredCapabilities = listOf("OpenGL ES 3.0"),
-            releaseStatus = "M1–M16 Android Core active in this dev build (com.aistudio.ogshare.kvrxnp)",
+            releaseStatus = "Android Core v1.0.0 (com.aistudio.ogshare.kvrxnp)",
             migrationNote = "Current baseline edition. Preserves full OSP v1.0 & HyperFlow feature parity."
         ),
         OgEditionSpec(

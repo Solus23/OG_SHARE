@@ -33,6 +33,7 @@ data class NearbyShareOffer(
     val peerPlatform: String,
     val peerFingerprintPrefix: String = "",
     val isPeerTrusted: Boolean = false,
+    val sasCode: String = "",
     val fileNames: List<String>,
     val totalSizeBytes: Long,
     val direction: NearbyOfferDirection,

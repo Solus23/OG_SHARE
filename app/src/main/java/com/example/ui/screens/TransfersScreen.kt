@@ -57,13 +57,20 @@ import com.example.ui.components.formatBytes
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.OgTheme
 
+import android.content.Intent
+import androidx.core.content.FileProvider
+import java.io.File
+
 @Composable
 fun TransfersScreen(
     prefs: OgPreferences,
     telemetry: TransferTelemetry,
     manifests: List<TransferManifestEntity>,
+    receivedFiles: List<File> = emptyList(),
+    isTransferActive: Boolean = false,
     isPlanning: Boolean,
     onPlanFile: (Uri) -> Unit,
+    onCancelTransfer: () -> Unit = {},
     onDeleteManifest: (String) -> Unit,
     onCopyText: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -188,7 +195,7 @@ fun TransfersScreen(
 
         // Engine Subsystem Status Matrix
         item {
-            OgSectionHeader(title = "Engine Architecture", badge = "M7 CORE ACTIVE", badgeTone = StatusTone.SUCCESS)
+            OgSectionHeader(title = "Engine Architecture", badge = "OSP V1 ACTIVE", badgeTone = StatusTone.SUCCESS)
         }
 
         item {
@@ -199,21 +206,114 @@ fun TransfersScreen(
                     EngineRow("HyperFlow", "1–16 concurrent stream scheduler", "ACTIVE", StatusTone.SUCCESS)
                     EngineRow("HyperResume", "Atomic resume state persistence", "ACTIVE", StatusTone.SUCCESS)
                     EngineRow("HyperMerge", "Preflight + offset merge + cleanup", "ACTIVE", StatusTone.SUCCESS)
+                    EngineRow("LAN TLS 1.3", "Mutual ECDSA P-256 + 6-digit SAS transfer", "ACTIVE", StatusTone.SUCCESS)
                 }
             }
         }
 
-        // Active Queue empty state (no fake transfers!)
+        // Active Queue (live state — zero fake transfers!)
         item {
-            OgSectionHeader(title = "Active Queue", badge = "0 ACTIVE", badgeTone = StatusTone.NEUTRAL)
+            OgSectionHeader(
+                title = "Active Queue",
+                badge = if (isTransferActive || telemetry.activeStreams > 0) "LIVE" else "0 ACTIVE",
+                badgeTone = if (isTransferActive || telemetry.activeStreams > 0) StatusTone.SUCCESS else StatusTone.NEUTRAL
+            )
         }
 
-        item {
-            OgEmptyStateCard(
-                icon = Icons.Filled.SwapVert,
-                title = stringResource(R.string.transfers_empty_active),
-                body = stringResource(R.string.transfers_empty_active_body)
-            )
+        if (isTransferActive || telemetry.activeStreams > 0) {
+            item {
+                NeoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${(telemetry.progressFraction * 100f).toInt()}% · ${telemetry.connectionStatus.name.replace('_', ' ')}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                text = "${formatBytes(telemetry.completedBytes)} / ${formatBytes(telemetry.totalBytes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = og.mutedText
+                            )
+                        }
+                        androidx.compose.material3.TextButton(
+                            onClick = onCancelTransfer,
+                            modifier = Modifier.testTag("transfers_cancel_btn")
+                        ) {
+                            Text("Cancel", color = og.error)
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                OgEmptyStateCard(
+                    icon = Icons.Filled.SwapVert,
+                    title = stringResource(R.string.transfers_empty_active),
+                    body = stringResource(R.string.transfers_empty_active_body)
+                )
+            }
+        }
+
+        if (receivedFiles.isNotEmpty()) {
+            item {
+                val context = LocalContext.current
+                OgSectionHeader(
+                    title = "Received Files",
+                    badge = "${receivedFiles.size}",
+                    badgeTone = StatusTone.SUCCESS
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    receivedFiles.take(10).forEach { file ->
+                        NeoInsetPanel(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = file.name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = formatBytes(file.length()),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = og.mutedText
+                                    )
+                                }
+                                androidx.compose.material3.TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            val uri = FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.fileprovider",
+                                                file
+                                            )
+                                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "*/*"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, "Share ${file.name}"))
+                                        }
+                                    }
+                                ) {
+                                    Text("Share")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Real Manifest History

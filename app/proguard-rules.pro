@@ -1,21 +1,26 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Keep line numbers for crash diagnostics
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep OSP protocol & Moshi @JsonClass models for safe serialization under R8
+-keep @com.squareup.moshi.JsonClass class com.example.** { *; }
+-keepclassmembers @com.squareup.moshi.JsonClass class com.example.** { *; }
+-keep class com.example.core.protocol.** { *; }
+-keep class com.example.core.transport.** { *; }
+-keep class com.example.core.bridge.** { *; }
+-keep class com.example.core.edgedrop.** { *; }
+-keep class com.example.core.tapconnect.** { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep Kotlin reflection metadata used by Moshi KotlinJsonAdapterFactory
+-keep class kotlin.Metadata { *; }
+-keepclassmembers class * {
+    @com.squareup.moshi.Json <fields>;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Room entities & DAOs
+-keep class com.example.data.local.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-dontwarn androidx.room.**
+
+# Keep AndroidX FileProvider
+-keep class androidx.core.content.FileProvider { *; }

@@ -83,7 +83,7 @@ fun ContinuitySection(
     ) {
         OgSectionHeader(
             title = "Group Roles & Continuity",
-            badge = "M11 CORE",
+            badge = "CORE",
             badgeTone = StatusTone.INFO
         )
 

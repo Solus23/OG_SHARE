@@ -50,7 +50,7 @@ fun EditionCatalogSection(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OgSectionHeader(
             title = "Editions & Hardware Profile",
-            badge = if (capabilities.shouldReduceEffectsNow) "SAVING" else "M2 CORE",
+            badge = if (capabilities.shouldReduceEffectsNow) "SAVING" else "ACTIVE",
             badgeTone = if (capabilities.shouldReduceEffectsNow) StatusTone.WARNING else StatusTone.INFO
         )
 

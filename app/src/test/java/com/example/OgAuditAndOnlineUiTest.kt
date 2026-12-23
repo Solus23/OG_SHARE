@@ -44,6 +44,6 @@ class OgAuditAndOnlineUiTest {
         val perf = OgEditionRegistry.findById(EditionId.ANDROID_PERFORMANCE)
         assertFalse(perf.releaseStatus.contains("M2 core active"))
         assertEquals("OG Share Performance", perf.displayName)
-        assertTrue(perf.releaseStatus.contains("M1–M16"))
+        assertTrue(perf.releaseStatus.contains("Android Core v1.0.0"))
     }
 }

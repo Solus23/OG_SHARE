@@ -87,7 +87,7 @@ fun TransportSection(
     ) {
         OgSectionHeader(
             title = "Transport & Signaling",
-            badge = "M6 CORE",
+            badge = "LAN TLS 1.3",
             badgeTone = StatusTone.INFO
         )
 
@@ -149,7 +149,7 @@ fun TransportSection(
                 Spacer(modifier = Modifier.height(6.dp))
                 TransportStatusRow("QUIC (UDP/TLS 1.3)", "PLANNED · NATIVE LIB", StatusTone.NEUTRAL)
                 Spacer(modifier = Modifier.height(6.dp))
-                TransportStatusRow("WebRTC DataChannel", "PLANNED · M10", StatusTone.NEUTRAL)
+                TransportStatusRow("WebRTC DataChannel", "COMPANION", StatusTone.NEUTRAL)
                 Spacer(modifier = Modifier.height(6.dp))
                 TransportStatusRow(
                     "Encrypted Relay",

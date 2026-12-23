@@ -122,7 +122,7 @@ object PermissionStateEvaluator {
                 id = "active_rooms_audit",
                 group = AccessCenterGroup.PRIVACY,
                 title = "Active Sessions & Cloud Relay",
-                purpose = "$activeRoomCount local sharing room(s). Zero cloud relay upload enabled in M3.",
+                purpose = "$activeRoomCount local sharing room(s). Zero cloud relay upload enabled (offline-first).",
                 androidPermission = null,
                 status = PermissionStatus.OPT_IN_ONLY
             )

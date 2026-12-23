@@ -1,6 +1,6 @@
 {
   "name": "OG Share",
-  "description": "Independent universal local-first file-sharing ecosystem foundation (Milestone 1) featuring OSP protocol specs, HyperSplit chunk planning, mDNS nearby discovery, and neomorphic dark AMOLED UI.",
+  "description": "Independent universal offline-first file-sharing app featuring OSP v1.0 protocol, encrypted LAN TLS 1.3 transfers with SAS verification, HyperSplit chunking, HyperVerify SHA-256, and neomorphic dark AMOLED UI.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -53,9 +53,17 @@ import com.example.core.protocol.ParsedPairingUri
 import com.example.core.security.CryptoSelfCheckResult
 import com.example.core.security.DeviceIdentityInfo
 import com.example.core.security.OspHandshakeSession
+import com.example.core.engine.HyperVerify
+import com.example.core.sharing.NearbyOfferDirection
 import com.example.core.sharing.NearbyShareCoordinator
 import com.example.core.sharing.NearbyShareOffer
+import com.example.core.telemetry.ConnectionStatus
 import com.example.core.telemetry.TransferTelemetry
+import com.example.core.transport.IncomingLanOfferRequest
+import com.example.core.transport.LanServerStatus
+import com.example.core.transport.LanTransferClient
+import com.example.core.transport.LanTransferServer
+import com.example.core.transport.LanWireProtocol
 import com.example.core.transport.OspTransportMode
 import com.example.core.transport.QrTurboPayload
 import com.example.core.transport.QrTurboSessionManager
@@ -72,6 +80,9 @@ import com.example.di.OgAppDependencies
 import com.example.ui.screens.OnlineModeUiState
 import com.example.ui.theme.AccentPreset
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -79,6 +90,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class PairingPayloadState(
     val uri: String,
@@ -130,8 +144,31 @@ class OgShareViewModel(
     )
     val storageSummary: StateFlow<DeviceStorageSummary> = _storageSummary.asStateFlow()
 
-    // Live HyperFlowEngine telemetry (remains honest Idle until an actual transfer executes)
-    val telemetry: StateFlow<TransferTelemetry> = hyperFlowEngine.telemetry
+    private val ogRootDir = File(application.filesDir, "ogshare")
+    private val receivedDir = File(ogRootDir, "received")
+    private val stagingDir = File(ogRootDir, "staging")
+
+    private val _lanTelemetry = MutableStateFlow(TransferTelemetry.Idle)
+    val telemetry: StateFlow<TransferTelemetry> = combine(
+        hyperFlowEngine.telemetry,
+        _lanTelemetry
+    ) { engineTel, lanTel ->
+        if (lanTel.connectionStatus != ConnectionStatus.IDLE && lanTel.totalBytes > 0L) lanTel else engineTel
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TransferTelemetry.Idle)
+
+    private val _lanServerStatus = MutableStateFlow(LanServerStatus())
+    val lanServerStatus: StateFlow<LanServerStatus> = _lanServerStatus.asStateFlow()
+
+    private val _receivedFiles = MutableStateFlow<List<File>>(scanReceivedFiles())
+    val receivedFiles: StateFlow<List<File>> = _receivedFiles.asStateFlow()
+
+    private val _isTransferActive = MutableStateFlow(false)
+    val isTransferActive: StateFlow<Boolean> = _isTransferActive.asStateFlow()
+
+    private val pendingLanApprovals = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+    private val cancelActiveFlag = AtomicBoolean(false)
+    private var activeSendJob: Job? = null
+    private var lanServer: LanTransferServer? = null
 
     private val _activePairing = MutableStateFlow<PairingPayloadState?>(null)
     val activePairing: StateFlow<PairingPayloadState?> = _activePairing.asStateFlow()
@@ -342,15 +379,113 @@ class OgShareViewModel(
         val current = discovery.value
         if (current.phase == DiscoveryPhase.SCANNING) {
             discoveryAdapter.stopDiscovery()
+            stopLanServer()
         } else {
+            val port = ensureLanServerRunning()
             discoveryAdapter.startDiscovery(
                 deviceId = prefs.deviceId.ifBlank { "og-local" },
                 displayName = prefs.deviceName.ifBlank {
                     AndroidDiscoveryAdapter.defaultDeviceDisplayName()
                 },
+                port = if (port > 0) port else LanWireProtocol.DEFAULT_PORT,
                 advertiseSelf = prefs.visibleOnLan
             )
         }
+    }
+
+    private fun ensureLanServerRunning(): Int {
+        val existing = lanServer
+        if (existing != null && existing.status.value.isRunning) {
+            return existing.status.value.boundPort
+        }
+        val prefs = preferences.value
+        val server = LanTransferServer(
+            localDeviceId = prefs.deviceId.ifBlank { "og-local" },
+            localDisplayName = prefs.deviceName.ifBlank {
+                AndroidDiscoveryAdapter.defaultDeviceDisplayName()
+            },
+            localOsVersion = "Android ${android.os.Build.VERSION.RELEASE}",
+            identityProvider = identityKeyManager,
+            stagingDir = stagingDir,
+            outputDir = receivedDir,
+            isPeerTrusted = { id -> trustedDevices.value.any { it.deviceId == id && !it.isRevoked } },
+            isPeerRevoked = { id -> trustedDevices.value.any { it.deviceId == id && it.isRevoked } },
+            onApprovalRequest = { req -> awaitLanApproval(req) },
+            onFileReceived = { received ->
+                repository.recordTransferManifest(received.manifest, "RECEIVED")
+                refreshReceivedFiles()
+                _statusBanner.value = "Received & verified ${received.manifest.fileName} from ${received.peerDisplayName}."
+            },
+            onTelemetryUpdate = { tel ->
+                _lanTelemetry.value = tel
+                _isTransferActive.value = tel.connectionStatus == ConnectionStatus.DIRECT_CONNECTED ||
+                    tel.connectionStatus == ConnectionStatus.VERIFYING
+            }
+        )
+        lanServer = server
+        val port = server.start(LanWireProtocol.DEFAULT_PORT)
+        _lanServerStatus.value = server.status.value
+        return port
+    }
+
+    private fun stopLanServer() {
+        lanServer?.stop()
+        lanServer = null
+        _lanServerStatus.value = LanServerStatus()
+        pendingLanApprovals.values.forEach { it.complete(false) }
+        pendingLanApprovals.clear()
+    }
+
+    private suspend fun awaitLanApproval(req: IncomingLanOfferRequest): Boolean {
+        val prefs = preferences.value
+        if (!prefs.requireApproval && req.isPeerTrusted) return true
+        val deferred = CompletableDeferred<Boolean>()
+        pendingLanApprovals[req.offerId] = deferred
+        val offer = NearbyShareOffer(
+            offerId = req.offerId,
+            peerDeviceId = req.peerDeviceId,
+            peerDisplayName = req.peerDisplayName,
+            peerPlatform = "android",
+            peerFingerprintPrefix = req.peerFingerprintPrefix,
+            isPeerTrusted = req.isPeerTrusted,
+            sasCode = req.sasCode,
+            fileNames = listOf(req.fileName),
+            totalSizeBytes = req.totalSizeBytes,
+            direction = NearbyOfferDirection.INCOMING
+        )
+        _pendingIncomingOffer.value = offer
+        _statusBanner.value = "Incoming encrypted file from ${req.peerDisplayName} (SAS ${req.sasCode})."
+        return try {
+            deferred.await()
+        } finally {
+            pendingLanApprovals.remove(req.offerId)
+            if (_pendingIncomingOffer.value?.offerId == req.offerId) {
+                _pendingIncomingOffer.value = null
+            }
+        }
+    }
+
+    fun refreshReceivedFiles() {
+        _receivedFiles.value = scanReceivedFiles()
+    }
+
+    private fun scanReceivedFiles(): List<File> =
+        if (receivedDir.exists() && receivedDir.isDirectory) {
+            receivedDir.listFiles()
+                ?.filter { it.isFile && !it.name.endsWith(".part") }
+                ?.sortedByDescending { it.lastModified() }
+                .orEmpty()
+        } else {
+            emptyList()
+        }
+
+    fun cancelActiveTransfer() {
+        cancelActiveFlag.set(true)
+        activeSendJob?.cancel()
+        hyperFlowEngine.cancel()
+        _isTransferActive.value = false
+        _lanTelemetry.value = TransferTelemetry.Idle
+        _statusBanner.value = "Active transfer cancelled."
     }
 
     fun addManualPeer(host: String, portText: String, label: String) {
@@ -629,16 +764,109 @@ class OgShareViewModel(
             totalSizeBytes = items.sumOf { it.sizeBytes }
         )
         syncOfferState()
-        _statusBanner.value = "Prepared OSP v1.0 offer for ${offer.peerDisplayName} (${offer.fileNames.size} item(s))."
+
+        val peer = discovery.value.peers.firstOrNull { it.deviceId == peerDeviceId }
+        val host = peer?.endpointHost
+        val port = peer?.port ?: LanWireProtocol.DEFAULT_PORT
+
+        if (!host.isNullOrBlank() && items.isNotEmpty()) {
+            sendItemsOverLan(host, port, peerDisplayName, items)
+        } else {
+            _statusBanner.value = "Prepared OSP v1.0 offer for ${offer.peerDisplayName} (connect on same Wi-Fi or add peer IP to send live)."
+        }
+    }
+
+    private fun sendItemsOverLan(
+        host: String,
+        port: Int,
+        peerDisplayName: String,
+        items: List<LibraryEntryEntity>
+    ) {
+        activeSendJob?.cancel()
+        cancelActiveFlag.set(false)
+        _isTransferActive.value = true
+        _statusBanner.value = "Connecting via TLS 1.3 to $peerDisplayName…"
+        val prefs = preferences.value
+        val resolver = getApplication<Application>().contentResolver
+        activeSendJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                for (item in items) {
+                    if (cancelActiveFlag.get()) break
+                    val uri = Uri.parse(item.uriString)
+                    val hash = resolver.openInputStream(uri)?.use { HyperVerify.computeSha256(it) }
+                        ?: throw IllegalStateException("Cannot read ${item.displayName}")
+                    val result = LanTransferClient.sendStream(
+                        host = host,
+                        port = port,
+                        localDeviceId = prefs.deviceId.ifBlank { "og-local" },
+                        localDisplayName = prefs.deviceName.ifBlank {
+                            AndroidDiscoveryAdapter.defaultDeviceDisplayName()
+                        },
+                        localOsVersion = "Android ${android.os.Build.VERSION.RELEASE}",
+                        identityProvider = identityKeyManager,
+                        fileName = item.displayName,
+                        mimeType = item.mimeType,
+                        totalSizeBytes = item.sizeBytes,
+                        sha256Hex = hash,
+                        chunkSizeBytes = prefs.chunkSizeBytes,
+                        openInputStream = {
+                            resolver.openInputStream(uri)
+                                ?: throw IllegalStateException("Cannot reopen ${item.displayName}")
+                        },
+                        isCancelled = { cancelActiveFlag.get() },
+                        onTelemetryUpdate = { tel -> _lanTelemetry.value = tel },
+                        onSasReady = { sas ->
+                            _statusBanner.value = "Sending ${item.displayName} to $peerDisplayName (SAS $sas)…"
+                        }
+                    )
+                    result.onSuccess { sent ->
+                        val manifest = com.example.core.protocol.OspTransferManifest(
+                            transferId = sent.transferId,
+                            fileName = sent.fileName,
+                            mimeType = item.mimeType,
+                            totalSizeBytes = sent.totalSizeBytes,
+                            chunkSizeBytes = prefs.chunkSizeBytes,
+                            chunkCount = com.example.core.engine.HyperSplitPlanner.planChunks(
+                                sent.totalSizeBytes,
+                                prefs.chunkSizeBytes
+                            ).size,
+                            sha256Hex = sent.sha256Hex,
+                            chunks = com.example.core.engine.HyperSplitPlanner.planChunks(
+                                sent.totalSizeBytes,
+                                prefs.chunkSizeBytes
+                            )
+                        )
+                        repository.recordTransferManifest(manifest, "SENT")
+                        _statusBanner.value = "Sent & verified ${sent.fileName} to $peerDisplayName."
+                    }.onFailure { err ->
+                        _statusBanner.value = "Transfer failed: ${err.message ?: "unknown error"}"
+                    }
+                }
+            } finally {
+                _isTransferActive.value = false
+            }
+        }
     }
 
     fun acceptIncomingOffer(offerId: String) {
+        val pending = pendingLanApprovals[offerId]
+        if (pending != null) {
+            pending.complete(true)
+            _statusBanner.value = "Accepted incoming encrypted transfer."
+            return
+        }
         nearbyShareCoordinator.acceptOffer(offerId)
         syncOfferState()
         _statusBanner.value = "Accepted incoming share request."
     }
 
     fun declineIncomingOffer(offerId: String) {
+        val pending = pendingLanApprovals[offerId]
+        if (pending != null) {
+            pending.complete(false)
+            _statusBanner.value = "Declined incoming encrypted transfer."
+            return
+        }
         nearbyShareCoordinator.declineOffer(offerId)
         syncOfferState()
         _statusBanner.value = "Declined incoming share request."
@@ -909,6 +1137,9 @@ class OgShareViewModel(
     }
 
     override fun onCleared() {
+        cancelActiveFlag.set(true)
+        activeSendJob?.cancel()
+        stopLanServer()
         discoveryAdapter.stopDiscovery()
         super.onCleared()
     }

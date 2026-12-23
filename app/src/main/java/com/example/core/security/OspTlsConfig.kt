@@ -7,7 +7,6 @@ import javax.net.ssl.SSLSocket
 /**
  * Strict TLS 1.3 transport policy enforced for all OSP v1.0 network transports.
  * Plaintext fallback and legacy TLS versions (1.0/1.1/1.2) are explicitly disallowed.
- * Live TCP+TLS 1.3 / QUIC / WebRTC sockets are wired in M6.
  */
 object OspTlsConfig {
     const val REQUIRED_PROTOCOL = "TLSv1.3"
@@ -22,7 +21,11 @@ object OspTlsConfig {
     fun isProtocolAllowed(protocol: String): Boolean =
         protocol == REQUIRED_PROTOCOL
 
-    fun createStrictSslParameters(supportedProtocols: Array<String>, supportedCiphers: Array<String>): SSLParameters {
+    fun createStrictSslParameters(
+        supportedProtocols: Array<String>,
+        supportedCiphers: Array<String>,
+        restrictCiphers: Boolean = true
+    ): SSLParameters {
         val params = SSLParameters()
         val tls13Only = supportedProtocols.filter { it == REQUIRED_PROTOCOL }
         require(tls13Only.isNotEmpty()) {
@@ -30,20 +33,42 @@ object OspTlsConfig {
         }
         params.protocols = tls13Only.toTypedArray()
 
-        val selectedCiphers = ALLOWED_CIPHER_SUITES.filter { it in supportedCiphers }
-        if (selectedCiphers.isNotEmpty()) {
-            params.cipherSuites = selectedCiphers.toTypedArray()
+        if (restrictCiphers) {
+            val selectedCiphers = ALLOWED_CIPHER_SUITES.filter { it in supportedCiphers }
+            if (selectedCiphers.isNotEmpty()) {
+                params.cipherSuites = selectedCiphers.toTypedArray()
+            }
         }
         return params
     }
 
+    /**
+     * Conscrypt/BoringSSL server sockets require default cipher suites during initial key-type
+     * lookup (TLS 1.3-only cipher lists return null key types and trigger NO_CERTIFICATE_SET).
+     * Pinning protocols to TLSv1.3 exclusively guarantees BoringSSL negotiates only TLS 1.3
+     * AEAD suites, which is additionally verified via [verifyNegotiatedSession].
+     */
+    fun isConscryptSocket(socketOrServer: Any): Boolean =
+        socketOrServer.javaClass.name.contains("conscrypt", ignoreCase = true)
+
     fun applyStrictPolicy(socket: SSLSocket) {
         val params = createStrictSslParameters(
             supportedProtocols = socket.supportedProtocols,
-            supportedCiphers = socket.supportedCipherSuites
+            supportedCiphers = socket.supportedCipherSuites,
+            restrictCiphers = !isConscryptSocket(socket)
         )
         socket.sslParameters = params
         socket.enabledProtocols = arrayOf(REQUIRED_PROTOCOL)
+    }
+
+    fun verifyNegotiatedSession(socket: SSLSocket) {
+        val session = socket.session
+        check(isProtocolAllowed(session.protocol)) {
+            "Refusing non-TLS 1.3 session: ${session.protocol}"
+        }
+        check(session.cipherSuite in ALLOWED_CIPHER_SUITES) {
+            "Refusing disallowed TLS 1.3 cipher suite: ${session.cipherSuite}"
+        }
     }
 
     fun probePlatformTls13Support(): Boolean = runCatching {

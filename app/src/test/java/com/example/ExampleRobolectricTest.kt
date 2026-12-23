@@ -104,6 +104,8 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("sharing_list")
             .performScrollToNode(hasTestTag("edgedrop_section"))
         composeTestRule.onNodeWithTag("edgedrop_section").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("edgedrop_autodetect_switch").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("edgedrop_autodetect_pad").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("edgedrop_dir_computer_to_phone").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("edgedrop_zone_right").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("sharing_list")

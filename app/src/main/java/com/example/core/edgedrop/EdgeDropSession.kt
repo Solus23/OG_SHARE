@@ -56,6 +56,138 @@ data class EdgeDropSessionState(
     }
 }
 
+enum class EdgeDropMethod(val label: String) {
+    EDGE_FLING("Edge Fling"),
+    EDGE_RELEASE("Edge Release"),
+    DOCK_DROP("Dock Drop"),
+    WORKSPACE_DROP("Workspace Drop"),
+    CENTER_CANCEL("No Drop (Centered)")
+}
+
+data class EdgeDropDetectionResult(
+    val zone: EdgeZone?,
+    val direction: EdgeDropDirection,
+    val method: EdgeDropMethod,
+    val summary: String
+)
+
+/**
+ * Pure, deterministic EdgeDrop auto-detector inspecting normalized drag start/end
+ * positions (0f..1f) and drag delta to determine HOW and WHERE an item was dropped.
+ */
+object EdgeDropAutoDetector {
+    private const val EDGE_BAND = 0.22f
+    private const val MIN_FLING_DELTA = 0.18f
+    private const val MIN_INTENTIONAL_DELTA = 0.08f
+
+    fun detect(
+        startNormX: Float,
+        startNormY: Float,
+        endNormX: Float,
+        endNormY: Float
+    ): EdgeDropDetectionResult {
+        val sx = startNormX.coerceIn(0f, 1f)
+        val sy = startNormY.coerceIn(0f, 1f)
+        val ex = endNormX.coerceIn(0f, 1f)
+        val ey = endNormY.coerceIn(0f, 1f)
+        val dx = ex - sx
+        val dy = ey - sy
+        val absDx = kotlin.math.abs(dx)
+        val absDy = kotlin.math.abs(dy)
+        val distance = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+
+        val startedAtEdge = sx <= EDGE_BAND || sx >= 1f - EDGE_BAND || sy <= EDGE_BAND || sy >= 1f - EDGE_BAND
+        val endedNearCenter = ex in 0.28f..0.72f && ey in 0.28f..0.72f
+
+        val direction = if (startedAtEdge && endedNearCenter && distance >= MIN_INTENTIONAL_DELTA) {
+            EdgeDropDirection.COMPUTER_TO_PHONE
+        } else {
+            EdgeDropDirection.PHONE_TO_COMPUTER
+        }
+
+        if (distance < MIN_INTENTIONAL_DELTA && !isOnEdge(ex, ey)) {
+            return EdgeDropDetectionResult(
+                zone = null,
+                direction = direction,
+                method = EdgeDropMethod.CENTER_CANCEL,
+                summary = "Released near center — drag toward any edge, dock, or workspace to auto-detect."
+            )
+        }
+
+        // Priority 1: Strong directional fling toward an edge
+        if (distance >= MIN_FLING_DELTA && direction == EdgeDropDirection.PHONE_TO_COMPUTER) {
+            val flingZone = if (absDx >= absDy) {
+                if (dx < 0f) EdgeZone.LEFT else EdgeZone.RIGHT
+            } else {
+                if (dy < 0f) EdgeZone.TOP else EdgeZone.BOTTOM
+            }
+            return EdgeDropDetectionResult(
+                zone = flingZone,
+                direction = direction,
+                method = EdgeDropMethod.EDGE_FLING,
+                summary = "Auto-detected: ${flingZone.label} edge · Edge Fling · ${direction.label}"
+            )
+        }
+
+        // Priority 2: Started on an edge and pulled inward (PC -> Phone)
+        if (direction == EdgeDropDirection.COMPUTER_TO_PHONE) {
+            val originZone = nearestEdge(sx, sy)
+            return EdgeDropDetectionResult(
+                zone = originZone,
+                direction = direction,
+                method = EdgeDropMethod.EDGE_RELEASE,
+                summary = "Auto-detected: From ${originZone.label} edge · Pull-In · ${direction.label}"
+            )
+        }
+
+        // Priority 3: Floating dock region (bottom-center)
+        if (ey >= 0.68f && ex in 0.25f..0.75f) {
+            return EdgeDropDetectionResult(
+                zone = EdgeZone.FLOATING_DOCK,
+                direction = direction,
+                method = EdgeDropMethod.DOCK_DROP,
+                summary = "Auto-detected: Floating Dock · Dock Drop · ${direction.label}"
+            )
+        }
+
+        // Priority 4: Released on an outer edge band
+        if (isOnEdge(ex, ey)) {
+            val zone = nearestEdge(ex, ey)
+            return EdgeDropDetectionResult(
+                zone = zone,
+                direction = direction,
+                method = EdgeDropMethod.EDGE_RELEASE,
+                summary = "Auto-detected: ${zone.label} edge · Edge Release · ${direction.label}"
+            )
+        }
+
+        // Priority 5: Open workspace drop
+        return EdgeDropDetectionResult(
+            zone = EdgeZone.DESKTOP_WORKSPACE,
+            direction = direction,
+            method = EdgeDropMethod.WORKSPACE_DROP,
+            summary = "Auto-detected: Desktop Workspace · Workspace Drop · ${direction.label}"
+        )
+    }
+
+    private fun isOnEdge(x: Float, y: Float): Boolean =
+        x <= EDGE_BAND || x >= 1f - EDGE_BAND || y <= EDGE_BAND || y >= 1f - EDGE_BAND
+
+    private fun nearestEdge(x: Float, y: Float): EdgeZone {
+        val distLeft = x
+        val distRight = 1f - x
+        val distTop = y
+        val distBottom = 1f - y
+        val minDist = minOf(distLeft, distRight, distTop, distBottom)
+        return when (minDist) {
+            distLeft -> EdgeZone.LEFT
+            distRight -> EdgeZone.RIGHT
+            distTop -> EdgeZone.TOP
+            else -> EdgeZone.BOTTOM
+        }
+    }
+}
+
 @JsonClass(generateAdapter = true)
 data class OspEdgeDropFramePayload(
     val sessionId: String,

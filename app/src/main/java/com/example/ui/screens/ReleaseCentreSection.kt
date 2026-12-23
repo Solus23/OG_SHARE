@@ -78,7 +78,7 @@ fun ReleaseCentreSection(
     ) {
         OgSectionHeader(
             title = "Release & Download Centre",
-            badge = "M15 SPEC",
+            badge = "PORTAL",
             badgeTone = StatusTone.INFO
         )
 
