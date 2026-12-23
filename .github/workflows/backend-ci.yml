@@ -1,6 +1,7 @@
 name: OG Share Backend CI
 
 on:
+  workflow_call:
   push:
     paths: ['backend/**', 'web/**', '.github/workflows/backend-ci.yml']
   pull_request:
@@ -8,7 +9,7 @@ on:
     paths: ['backend/**', 'web/**', '.github/workflows/backend-ci.yml']
 
 concurrency:
-  group: ogshare-backend-${{ github.ref }}
+  group: ogshare-backend-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

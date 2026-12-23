@@ -21,6 +21,8 @@ export interface Config {
   relayEnabled: boolean;
   relaySessionQuotaBytes: number;
   relayDeviceDailyQuotaBytes: number;
+  /** Whole server. Device identities are free to create, so only this bounds the bandwidth bill. */
+  relayDailyQuotaBytes: number;
   relayMaxBytesPerSecond: number;
   relayMaxLinks: number;
   maxConnections: number;
@@ -122,6 +124,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     relayEnabled: (env.RELAY_ENABLED ?? 'true') === 'true',
     relaySessionQuotaBytes: int(env, 'RELAY_SESSION_QUOTA_MB', 2048, 1, 10_000_000) * MB,
     relayDeviceDailyQuotaBytes: int(env, 'RELAY_DEVICE_DAILY_QUOTA_MB', 10_240, 1, 10_000_000) * MB,
+    relayDailyQuotaBytes: int(env, 'RELAY_DAILY_QUOTA_MB', 102_400, 1, 1_000_000_000) * MB,
     relayMaxBytesPerSecond: Math.floor((int(env, 'RELAY_MAX_MBPS', 0, 0, 100_000) * 1_000_000) / 8),
     relayMaxLinks: int(env, 'RELAY_MAX_LINKS', 200, 1, 100_000),
     maxConnections: int(env, 'MAX_CONNECTIONS', 5000, 1, 1_000_000),

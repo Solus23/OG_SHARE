@@ -2,6 +2,8 @@
 
 > **Architecture Boundary**: **Vercel** hosts the official website and intelligent download selector **ONLY**. It must **never** host WebSocket signaling servers, TURN relays, or large-file transfer traffic (enforced in Android by `SignalingEndpointValidator`).
 
+> **Status**: the site in `web/` is static HTML, not Next.js. It includes the browser version of OG Share at `/connect` and reads releases and server health from the online server when one is configured. Deployment steps are in [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ## 1. Intelligent Auto-Detection & Recommendation
 
 The web selector mirrors `com.example.core.release.DownloadCentreSelector` while always keeping a manual override picker accessible:
@@ -43,5 +45,5 @@ Only HTTPS assets hosted on `github.com`, `api.github.com`, or `objects.githubus
 1. Configure separate signed Android package IDs (`com.ogshare.app.premium`, `com.ogshare.app.performance`, `com.ogshare.app.compat`) in the dedicated release branch — never inside the single-APK AI Studio build.
 2. Run physical-device QA on reference Samsung Galaxy A14 5G plus multi-OEM devices (LAN mDNS, BLE, NFC, thermals, battery).
 3. Publish signed artifacts with matching `.sha256` sidecar files to GitHub Releases.
-4. Deploy the Next.js Download Centre to Vercel pointing read-only at the GitHub Releases feed.
+4. Deploy the website with the deploy workflow ([DEPLOYMENT.md](DEPLOYMENT.md)).
 5. Configure strict response headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, CSP) on the portal.

@@ -1,12 +1,18 @@
-# OG Share Download Centre (`/web`)
+# OG Share Website (`/web`)
 
-Static, platform-aware web portal for **OG Share (OSP v1.0.0)**.
+Static site with no build step: the download page (`index.html`) and the browser version of OG Share (`connect.html`, `online/`).
 
-## Hosting Boundary
-- Deploy **Root Directory: `web`** on Vercel (zero build step required).
-- Vercel hosts this static Download Centre **only** — never WebSocket signaling, STUN/TURN, or encrypted file relays (those remain reserved for dedicated external infrastructure in Arena.ai).
+## Hosting
+- Vercel hosts these static files **only**. Signaling and the encrypted relay run in `backend/` on a separate host.
+- The committed `config.json` has no server address, so the online page says it is not available. `node configure.mjs https://<online server>` sets the address and allows it in the Content Security Policy. The deploy workflow does this; see `docs/DEPLOYMENT.md`.
+- During development `npm run dev` in `backend/` serves this folder.
 
-## Release Manifest Sync
-- `releases.json` ships with `url: null` for every unpublished edition so zero fabricated links are displayed.
-- When a tag matching `v*` is pushed, `.github/workflows/build-and-release.yml` builds real artifacts, computes `SHA256SUMS.txt`, and publishes an updated `releases.json` to GitHub Releases.
-- `app.js` enforces HTTPS and allows download links strictly from `github.com`, `api.github.com`, and `objects.githubusercontent.com`.
+## Releases
+- `releases.json` ships with `url: null` for every unpublished edition, so no invented links appear.
+- With a server configured, `app.js` reads its GitHub release feed and shows the newest Android build.
+- When a tag matching `v*` is pushed, `.github/workflows/build-and-release.yml` builds the artifacts, computes `SHA256SUMS.txt` and publishes an updated `releases.json` to GitHub Releases.
+- Download links must use HTTPS and point to `github.com`, `api.github.com` or `objects.githubusercontent.com`.
+
+## Rules for `online/`
+- No dependencies apart from `vendor/qrcode.js` (MIT).
+- `online/` is the reference for the Android client. Keep `docs/ONLINE_PROTOCOL.md` and `core/online/` in step with it.

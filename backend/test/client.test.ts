@@ -199,6 +199,20 @@ test('an interrupted transfer resumes from the blocks already received', async (
   assert.equal(written, 24, 'no block was written twice');
 });
 
+test('a lost final confirmation is repeated after reconnecting', async () => {
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B')]);
+  const { peerA, peerB } = await link(a, b);
+  const original = peerB.link.sendControl.bind(peerB.link);
+  let dropped = 0;
+  peerB.link.sendControl = (message: any) => {
+    if (message.t !== 'ok' || dropped++) return original(message);
+    for (const s of peerB.link.attempt.relaySockets) s.close();
+  };
+  const { sent } = await transferAll(peerA, peerB, [file('last.bin', randomBytes(3_000_000))]);
+  assert.equal(sent.status, 'completed');
+  assert.equal(dropped, 2);
+});
+
 test('losing the signaling server does not lose the session', async () => {
   const [a, b] = await Promise.all([makeClient('A'), makeClient('B')]);
   const { peerA, peerB, mine } = await link(a, b);

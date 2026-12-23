@@ -51,10 +51,15 @@ jobs:
       - name: Run unit & Robolectric tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
+      # Repository variable; empty keeps Online Mode off until the user enters a server address.
       - name: Build Android Debug APK
+        env:
+          OG_ONLINE_SERVER_URL: ${{ vars.OG_ONLINE_SERVER_URL }}
         run: ./gradlew :app:assembleDebug --no-daemon
 
       - name: Build Android Release APK (unsigned unless keystore secrets exist)
+        env:
+          OG_ONLINE_SERVER_URL: ${{ vars.OG_ONLINE_SERVER_URL }}
         run: ./gradlew :app:assembleRelease --no-daemon
         continue-on-error: true
 
@@ -98,6 +103,7 @@ jobs:
           test -f web/vercel.json
           test -f web/releases.json
           node --check web/app.js
+          for f in web/online/*.js web/configure.mjs; do node --check "$f"; done
           node -e "
             const fs = require('fs');
             JSON.parse(fs.readFileSync('web/vercel.json', 'utf8'));

@@ -1,0 +1,44 @@
+# Fly.io settings for production. Addresses are passed by .github/workflows/deploy.yml, secrets by "fly secrets set".
+# Check the region before the first deployment: relayed traffic is billed by region (docs/DEPLOYMENT.md).
+primary_region = "sin"
+kill_signal = "SIGTERM"
+kill_timeout = "15s"
+
+[env]
+  APP_ENV = "production"
+  STUN_URLS = "stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302"
+  # Fly appends the client address and then its own, so the client is second from the right.
+  TRUST_PROXY_HOPS = "2"
+  RELAY_SESSION_QUOTA_MB = "2048"
+  # Whole server, per day. This bounds the bandwidth bill.
+  RELAY_DAILY_QUOTA_MB = "51200"
+  RELAY_MAX_LINKS = "200"
+  MAX_CONNECTIONS = "3000"
+
+[[mounts]]
+  source = "ogshare_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Sessions live in this one process, so it must neither stop when idle nor run twice.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 3000
+    hard_limit = 3000
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

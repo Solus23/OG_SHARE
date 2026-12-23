@@ -1,14 +1,14 @@
 # OG Share — Network Transport Specification & Repository Evaluation
 
-> **Status**: M6 Android Core implemented (`OspTransportAdapter`, `OspTransportSelector`, `OspLengthPrefixedCodec`, `TcpTls13Transport`, `QrTurboSessionManager`). Native QUIC/WebRTC libraries and hosted relay server remain `Proposed`. **No third-party transport code added.**
+> **Status**: M6 Android Core implemented (`OspTransportAdapter`, `OspTransportSelector`, `OspLengthPrefixedCodec`, `TcpTls13Transport`, `QrTurboSessionManager`). Native QUIC remains `Proposed`. Online connections use WebRTC (`io.github.webrtc-sdk:android`) and an encrypted relay over OkHttp WebSockets; see [ONLINE_PROTOCOL.md](ONLINE_PROTOCOL.md).
 
 ## 1. Unified Transport Interface
 
 HyperFlow interacts strictly through a transport-agnostic adapter contract:
 1. **QUIC** (`Proposed`): Multiplexed encrypted streams over UDP; ideal for high-speed LAN & lossy mobile links.
 2. **TCP + TLS 1.3** (`Proposed`): Broadest LAN compatibility across Android, desktop, and restrictive NATs.
-3. **WebRTC DataChannels** (`Proposed`): Browser-compatible peer-to-peer transport for OG Share Web Receiver.
-4. **Encrypted Relay** (`Proposed`): Optional zero-knowledge fallback when direct NAT traversal / firewall rules block peer connectivity.
+3. **WebRTC DataChannels** (`Implemented` in `core/online/`): direct online connections between phones and browsers.
+4. **Encrypted Relay** (`Implemented` in `core/online/` and `backend/`): Optional zero-knowledge fallback when direct NAT traversal / firewall rules block peer connectivity.
 
 *Honesty constraint*: OG Share does **not** guarantee direct P2P connectivity across every symmetric NAT, carrier-grade NAT, or corporate firewall.
 
@@ -23,7 +23,7 @@ HyperFlow interacts strictly through a transport-agnostic adapter contract:
 
 ## 3. Open-Source Transport Reference Evaluation Table
 
-Verified against public search metadata on `2026-12-23`. **No code has been copied or added to dependencies.**
+Verified against public search metadata on `2026-12-23`. None of the projects below were copied or added as dependencies.
 
 | Repository | Verified URL / Identity | License | Maintenance / Notes | Decision |
 | --- | --- | --- | --- | --- |

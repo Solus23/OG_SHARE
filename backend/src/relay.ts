@@ -32,6 +32,10 @@ interface Link {
   budgetAtMs: number;
 }
 
+/** Row that counts every device together. Real device IDs are hexadecimal. */
+const EVERYONE = '*';
+const USAGE_CHECK_BYTES = 8 * 1024 * 1024;
+
 const today = () => new Date().toISOString().slice(0, 10);
 
 /**
@@ -69,6 +73,7 @@ export class Relay {
     return Math.max(0, Math.min(
       this.config.relaySessionQuotaBytes - session.relayBytes,
       this.config.relayDeviceDailyQuotaBytes - this.dailyBytes(deviceId),
+      this.config.relayDailyQuotaBytes - this.dailyBytes(EVERYONE),
     ));
   }
 
@@ -148,14 +153,11 @@ export class Relay {
     if (to.readyState !== 1) return;
     const sender = link.devices[side];
     link.session.relayBytes += data.length;
-    this.usage.set(sender, (this.usage.get(sender) ?? 0) + data.length);
+    for (const id of [sender, EVERYONE]) this.usage.set(id, (this.usage.get(id) ?? 0) + data.length);
     this.metrics.inc('relay_bytes_total', data.length);
-    if (link.session.relayBytes > this.config.relaySessionQuotaBytes || (this.usage.get(sender)! > 8 * 1024 * 1024 && this.overDailyQuota(sender))) {
-      this.metrics.inc('relay_quota_exceeded_total');
-      this.log('warn', 'relay.quota_exceeded', { linkId: link.id });
-      this.destroy(link, RELAY_CLOSE.quota, 'RELAY_QUOTA_EXCEEDED');
-      return;
-    }
+    if (link.session.relayBytes > this.config.relaySessionQuotaBytes) this.overQuota(link, 'session');
+    if (this.usage.get(EVERYONE)! > USAGE_CHECK_BYTES) this.enforceDailyQuotas();
+    if (!this.links.has(link.id)) return;
 
     // Backpressure: stop reading from the sender while the receiver is behind, so memory stays bounded.
     const maybeResume = () => {
@@ -172,9 +174,19 @@ export class Relay {
     }
   }
 
-  private overDailyQuota(deviceId: string): boolean {
+  private overQuota(link: Link, limit: 'session' | 'device' | 'server'): void {
+    this.metrics.inc('relay_quota_exceeded_total');
+    this.log('warn', 'relay.quota_exceeded', { linkId: link.id, limit });
+    this.destroy(link, RELAY_CLOSE.quota, 'RELAY_QUOTA_EXCEEDED');
+  }
+
+  private enforceDailyQuotas(): void {
     this.flushUsage();
-    return this.dailyBytes(deviceId) > this.config.relayDeviceDailyQuotaBytes;
+    const serverFull = this.dailyBytes(EVERYONE) > this.config.relayDailyQuotaBytes;
+    for (const link of [...this.links.values()]) {
+      if (serverFull) this.overQuota(link, 'server');
+      else if (link.devices.some((id) => this.dailyBytes(id) > this.config.relayDeviceDailyQuotaBytes)) this.overQuota(link, 'device');
+    }
   }
 
   private throttleMs(link: Link, bytes: number): number {

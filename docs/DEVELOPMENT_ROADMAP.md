@@ -1,6 +1,6 @@
 # OG Share — Master Development Roadmap (M1–M16)
 
-> **Milestone Boundary Confirmation**: **All M1–M16 Android Core & Offline Architecture milestones are implemented** (unit/Robolectric tested & manifest hardened). Signed multi-APK flavor packaging, native QUIC/WebRTC libraries, **online signaling/relay/cloud services (reserved for Arena.ai)**, physical multi-brand NFC/BLE/Wi-Fi Direct hardware validation, and non-Android native clients (iOS/Desktop) occur outside this offline-ready Android build environment.
+> **Milestone Boundary Confirmation**: **All M1–M16 Android Core & Offline Architecture milestones are implemented** (unit/Robolectric tested & manifest hardened). Signed multi-APK flavor packaging, native QUIC libraries, **hosting of the online services (implemented, not deployed; see `ONLINE_STATUS.md`)**, physical multi-brand NFC/BLE/Wi-Fi Direct hardware validation, and non-Android native clients (iOS/Desktop) occur outside this offline-ready Android build environment.
 
 | Milestone | Scope Summary | Key Additions Integrated | Dependencies | Status |
 | --- | --- | --- | --- | --- |

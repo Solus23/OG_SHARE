@@ -1,6 +1,6 @@
 # OG Share — Server & Online Connection Infrastructure Specification
 
-> **Status**: M6 client-side signaling schema, `wss://` + Vercel/SSRF validator, and `EncryptedRelayClient` interface implemented (**No servers deployed**)
+> **Status**: implemented in `backend/` as one Node.js service (signaling, relay and API) and tested in CI. **Not deployed.** See [DEPLOYMENT.md](DEPLOYMENT.md) and [ONLINE_PROTOCOL.md](ONLINE_PROTOCOL.md).
 
 ## 1. Strict Responsibility Separation
 

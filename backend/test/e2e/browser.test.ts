@@ -5,13 +5,19 @@ import { after, before, test } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { boot, type Booted } from '../helpers.ts';
 
+const APK = 'https://github.com/Solus23/OG_SHARE/releases/download/v9.8.7/og-share-android-debug.apk';
 const SHOTS = process.env.SCREENSHOT_DIR;
 let server: Booted;
 let browser: Browser;
 const problems: string[] = [];
 
 before(async () => {
-  server = await boot({ STATIC_DIR: new URL('../../../web', import.meta.url).pathname });
+  const release = {
+    tag_name: 'v9.8.7', name: '', published_at: '2026-01-01', html_url: 'https://github.com/Solus23/OG_SHARE/releases/v9.8.7',
+    assets: [{ name: 'og-share-android-debug.apk', browser_download_url: APK, size: 5, digest: `sha256:${'a'.repeat(64)}`, state: 'uploaded' }],
+  };
+  const github = (async () => Response.json([release])) as unknown as typeof fetch;
+  server = await boot({ STATIC_DIR: new URL('../../../web', import.meta.url).pathname }, github);
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
     channel: process.env.CHROMIUM_PATH ? undefined : 'chrome',
@@ -107,7 +113,11 @@ test('the page fits a phone and the download centre still works', async () => {
   await page.goto(server.http);
   await page.locator('#editions-grid article').first().waitFor();
   assert.equal(await page.locator('#editions-grid article').count(), 8);
+  await page.getByText('SERVER ONLINE').first().waitFor();
+  assert.equal(await page.locator('#editions-grid').getByRole('link', { name: 'Download from GitHub' }).getAttribute('href'), APK);
   await shot(page, 'download');
+  await page.locator('#editions-grid').getByRole('link', { name: 'Open Web Receiver' }).click();
+  await page.locator('#create-pair:enabled').waitFor();
   await page.context().close();
 });
 
@@ -122,7 +132,7 @@ test('measured throughput', { skip: !process.env.BENCH }, async () => {
     const guest = await open(await invite(host), setup);
     await host.getByRole('button', { name: 'Let in' }).click();
     await host.getByText(/^Connected (directly|through)/).waitFor();
-    writeFileSync('/tmp/bench.bin', Buffer.alloc(300 * 1024 * 1024, 7));
+    writeFileSync('/tmp/bench.bin', Buffer.alloc(100 * 1024 * 1024, 7));
     const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.click('.send-files')]);
     await chooser.setFiles('/tmp/bench.bin');
     await guest.getByRole('button', { name: 'Accept' }).click();

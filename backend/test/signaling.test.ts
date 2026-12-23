@@ -236,6 +236,28 @@ test('the relay respects consent, quota and capacity', async () => {
   }
 });
 
+for (const [limit, env] of [['one device', { RELAY_DEVICE_DAILY_QUOTA_MB: '10' }], ['the whole server', { RELAY_DAILY_QUOTA_MB: '10' }]] as const) {
+  test(`the daily relay allowance of ${limit} is enforced across sessions`, async () => {
+    const strict = await boot(env);
+    try {
+      const { host, guest, sessionId } = await pair(strict);
+      const mine = await host.request('REQUEST_RELAY', sessionId, { to: guest.id });
+      const theirs = await guest.until((m) => m.type === 'RELAY_TICKET');
+      const a = await openRelay(strict, mine.payload.ticket);
+      const b = await openRelay(strict, theirs.payload.ticket);
+      await Promise.all([a.opened, b.opened]);
+      for (let i = 0; i < 50; i++) a.socket.send(Buffer.alloc(400_000));
+      assert.equal(await b.closed, 4429);
+      assert.equal((await host.request('REQUEST_RELAY', sessionId, { to: guest.id })).payload.code, 'RELAY_QUOTA_EXCEEDED');
+      const others = await pair(strict);
+      const reply = await others.host.request('REQUEST_RELAY', others.sessionId, { to: others.guest.id });
+      assert.equal(reply.payload.code, limit === 'one device' ? undefined : 'RELAY_QUOTA_EXCEEDED');
+    } finally {
+      await strict.close();
+    }
+  });
+}
+
 test('the relay bandwidth cap holds and a slow receiver bounds memory', async () => {
   const capped = await boot({ RELAY_MAX_MBPS: '8' }); // 1 MB/s with a 1 MB burst
   try {
