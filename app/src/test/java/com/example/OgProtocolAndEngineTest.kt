@@ -24,6 +24,22 @@ class OgProtocolAndEngineTest {
     }
 
     @Test
+    fun sanitizeFileName_shortensLongNamesToFitTheDiskAndKeepsTheExtension() {
+        fun bytes(name: String) = name.toByteArray().size
+        val fits = "a".repeat(176) + ".pdf"
+        assertEquals(fits, OspProtocol.sanitizeFileName(fits))
+        assertEquals(fits, OspProtocol.sanitizeFileName("a".repeat(250) + ".pdf"))
+        for (character in listOf("\u0939", "\u65e5", "\uD83D\uDE00")) { // Hindi, Japanese, emoji
+            val name = OspProtocol.sanitizeFileName(character.repeat(100) + ".jpeg")
+            assertTrue("${bytes(name)} bytes", bytes(name) in 190..200)
+            assertEquals(character.repeat((name.length - 5) / character.length) + ".jpeg", name)
+            assertEquals("a name is only shortened once", name, OspProtocol.sanitizeFileName(name))
+        }
+        assertEquals("a".repeat(180), OspProtocol.sanitizeFileName("a".repeat(255)))
+        assertEquals("not an extension", 180, OspProtocol.sanitizeFileName("a." + "b".repeat(250)).length)
+    }
+
+    @Test
     fun pairingUri_roundTripAndExpiry() {
         val futureEpoch = (System.currentTimeMillis() / 1000L) + 600L
         val uri = OspProtocol.buildPairingUri(
