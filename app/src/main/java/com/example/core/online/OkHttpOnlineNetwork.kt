@@ -40,13 +40,20 @@ class OkHttpOnlineNetwork(
                 if (closed.compareAndSet(false, true)) listener.onClosed(code)
             }
 
+            // A refused message is lost, so the connection must count as lost at once instead of after a timeout.
+            private fun sent(webSocket: WebSocket, accepted: Boolean) {
+                if (accepted) return
+                webSocket.cancel()
+                closeOnce(1006)
+            }
+
             override fun onOpen(webSocket: WebSocket, response: Response) = listener.onOpen(object : OnlineNetwork.Socket {
                 override fun send(text: String) {
-                    webSocket.send(text)
+                    sent(webSocket, webSocket.send(text))
                 }
 
                 override fun send(bytes: ByteArray) {
-                    webSocket.send(bytes.toByteString())
+                    sent(webSocket, webSocket.send(bytes.toByteString()))
                 }
 
                 override fun close() {

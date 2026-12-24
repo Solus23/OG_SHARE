@@ -38,6 +38,9 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
+        with:
+          # Branches keep a cache too; downloading everything on each run gets refused by Maven Central.
+          cache-read-only: false
 
       # The interoperability test runs the real backend and the website's client library.
       - name: Set up Node.js
@@ -58,11 +61,11 @@ jobs:
         shell: bash
         env:
           OG_INTEROP: '1'
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --continue 2>&1 | tee gradle.log
+        run: .github/scripts/gradle.sh :app:testDebugUnitTest --no-daemon --continue
 
       - name: Build Debug APK
         shell: bash
-        run: ./gradlew :app:assembleDebug --no-daemon 2>&1 | tee gradle.log
+        run: .github/scripts/gradle.sh :app:assembleDebug --no-daemon
 
       - name: Report failures
         if: failure()
