@@ -1,6 +1,7 @@
 name: OG Share Deploy Online Services
 
 # Manual only. Puts the website and the online server on the Cloudflare Workers Free plan; see docs/DEPLOYMENT.md.
+# CLOUDFLARE_API_TOKEN is given only to the two steps that call Cloudflare. Do not move it to the job.
 on:
   workflow_dispatch:
     inputs:
@@ -29,7 +30,6 @@ jobs:
     env:
       ENVIRONMENT: ${{ inputs.environment }}
       NAME: ${{ inputs.environment == 'production' && 'og-share' || 'og-share-staging' }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       WRANGLER_SEND_METRICS: 'false'
     defaults:
@@ -37,29 +37,34 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v5
+      - name: Check the settings
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          if [ "$ENVIRONMENT" = production ] && [ "$GITHUB_REF" != refs/heads/main ]; then fail "Production deploys from main only"; fi
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]] || fail "Set the variable CLOUDFLARE_ACCOUNT_ID to the 32-character account ID from the Cloudflare dashboard"
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: backend/package-lock.json
-      - run: npm ci
-      - name: Find the account and its address
+      # Install scripts could leave something behind for the later steps that have the token.
+      - run: npm ci --ignore-scripts
+      - name: Find the workers.dev address
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
           [ -n "$CLOUDFLARE_API_TOKEN" ] || fail "The secret CLOUDFLARE_API_TOKEN is not set"
-          if [ "$ENVIRONMENT" = production ] && [ "$GITHUB_REF" != refs/heads/main ]; then fail "Production deploys from main only"; fi
-          api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$1"; }
-          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            accounts=$(api accounts)
-            [ "$(jq '.result | length' <<<"$accounts")" = 1 ] || fail "Could not tell which account to use. Check the token, or set the variable CLOUDFLARE_ACCOUNT_ID"
-            CLOUDFLARE_ACCOUNT_ID=$(jq -r '.result[0].id' <<<"$accounts")
-            echo "CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID" >> "$GITHUB_ENV"
-          fi
-          subdomain=$(api "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty')
-          [ -n "$subdomain" ] || fail "This account has no workers.dev address yet. Open Workers & Pages once in the Cloudflare dashboard, then try again"
+          reply=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain")
+          subdomain=$(jq -r '.result.subdomain // empty' <<<"$reply")
+          [ -n "$subdomain" ] || fail "No workers.dev address. Check the token's permission and expiry and the account ID, and open Workers & Pages once in the dashboard. Cloudflare said: $(jq -c '.errors' <<<"$reply")"
           echo "PUBLIC_URL=https://$NAME.$subdomain.workers.dev" >> "$GITHUB_ENV"
+      - name: Build
+        run: npm run build
       - name: Deploy
-        run: npx wrangler deploy --name "$NAME" --var "APP_ENV:$ENVIRONMENT" --var "PUBLIC_URL:$PUBLIC_URL"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --no-install wrangler deploy .wrangler/build/worker.js --no-bundle --name "$NAME" --var "APP_ENV:$ENVIRONMENT" --var "PUBLIC_URL:$PUBLIC_URL"
       - name: Check the server
         run: |
           for i in $(seq 40); do

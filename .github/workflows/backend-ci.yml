@@ -47,7 +47,7 @@ jobs:
         shell: bash
         run: npm run test:worker:e2e 2>&1 | tee test.log
       - name: The Cloudflare settings are valid
-        run: npx wrangler deploy --dry-run
+        run: npm run build
       - name: Report failures
         if: failure()
         run: |

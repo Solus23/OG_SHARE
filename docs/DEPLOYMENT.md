@@ -32,14 +32,48 @@ The server's own limits are in `backend/wrangler.jsonc`:
 
 ## 3. Set it up
 
-1. Create a free account at [cloudflare.com](https://dash.cloudflare.com/sign-up). Open **Workers & Pages** once, so that the account gets its `workers.dev` address. Stay on the Free plan.
-2. Under **My Profile > API Tokens**, create a token from the template **Edit Cloudflare Workers**.
-3. In GitHub, open **Settings > Secrets and variables > Actions** and add the secret `CLOUDFLARE_API_TOKEN`. If the token can reach more than one account, also add the variable `CLOUDFLARE_ACCOUNT_ID`.
-4. Merge this branch to `main`: GitHub shows the workflow only once it is on the default branch.
-5. Run **Actions > OG Share Deploy Online Services** with `production`. It runs all tests, deploys, and then two temporary devices sign in, pair and send 5 MB through the live relay. The run's summary shows the addresses.
-6. Add the repository variable `OG_ONLINE_SERVER_URL` with the `wss://` address from the summary. The next app build then contains it. Without it, Online Mode stays off until the user enters an address.
+Do these in order. The token comes last, because a new token expires within days.
 
-From your own machine: `cd backend && npm ci && npx wrangler login && npm run deploy`.
+1. **Cloudflare account.** Create a free account at [cloudflare.com](https://dash.cloudflare.com/sign-up) and stay on the Free plan. Open **Workers & Pages** once, so that the account gets its `workers.dev` address, and copy the **Account ID** shown there.
+2. **Code on `main`.** Production deploys from `main` only.
+3. **GitHub environment.** Open **Settings > Environments > New environment** and name it `production`. Under **Deployment branches and tags**, choose **Selected branches and tags** and allow only `main`.
+4. **Account ID.** In that environment, under **Environment variables**, add `CLOUDFLARE_ACCOUNT_ID`. It is not a password, so it must be a variable, not a secret. The workflow stops without it. With it, the token needs no permission to look up accounts.
+5. **Token.** Create the first token as described below. In the same environment, under **Environment secrets**, add it as `CLOUDFLARE_API_TOKEN`.
+6. **Deploy.** Run **Actions > OG Share Deploy Online Services** with `production`. It runs all tests, deploys, and then two temporary devices sign in, pair and send 5 MB through the live relay. The run's summary shows the addresses.
+7. **App.** Add the repository variable `OG_ONLINE_SERVER_URL` with the `wss://` address from the summary, under **Settings > Secrets and variables > Actions > Variables**. The next app build then contains it. Without it, Online Mode stays off until the user enters an address.
+8. **Smaller token.** Replace the first token as described below.
+
+### Token permissions
+
+Do not use the **Edit Cloudflare Workers** template. It gives access to storage, Pages, zones and more that OG Share does not use.
+
+| | First deploy | Every later deploy |
+| --- | --- | --- |
+| Permission | **Workers: Admin**, for all Workers | **Workers: Editor**, for the Worker `og-share` only, and **Workers: Metadata Read-Only**, for all Workers |
+| Why | [Only Admin can create a Worker](https://developers.cloudflare.com/workers/authorization/workers/), and a role for one Worker needs a Worker that exists | Editor updates `og-share`. The second one is for reading the account's `workers.dev` address |
+| Account | Only the account with OG Share | The same |
+| Zone and User permissions | None | None |
+| Expiration | 7 days | 90 days or less |
+| IP filter | None: GitHub's addresses change | The same |
+
+KV, R2, D1, Pages, Containers, Workers Routes, DNS, Account Settings, User Details and Memberships are not needed. The Durable Object, its database and the static files belong to the Worker.
+
+To [create the token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/), open **API tokens** in the Cloudflare settings and select **Create token > Start from scratch > Start with an Account policy**. Choose the account and the permission, and set **Token expiration**.
+
+- If the dashboard shows only the older permission **Workers Scripts: Edit**, use that one alone. Cloudflare lists it as equal to Editor, so it may be refused when the Worker is first created.
+- The permissions come from Cloudflare's documentation and from the calls that `wrangler deploy` makes to a test server. They have not been tried on a real account. If the smaller token is refused, use **Workers: Editor** for all Workers.
+- `staging` is a separate Worker, `og-share-staging`. It needs its own GitHub environment, variable and secret, and Admin again for its first deploy.
+
+### Keeping the token safe
+
+- Cloudflare shows the token once. Paste it straight into the GitHub environment secret. Never put it in a chat, an issue, a file in the repository, a screenshot or a variable: GitHub shows variables to people who can write to the repository and does not hide them in logs.
+- Use an environment secret, not a repository secret. Only deployments from `main` can then read it. A workflow on any other branch could read a repository secret.
+- In the workflow, only the steps **Find the workers.dev address** and **Deploy** receive it. Installing packages, tests, the build and the checks after the deploy do not. **Deploy** runs Cloudflare's `wrangler`, which only uploads what was built before.
+- After a successful first deploy, create the smaller token, replace the secret, and delete the first token in Cloudflare.
+- An expired token stops deployments, not the running server. To renew it, create a new token, replace the secret and delete the old one.
+- If the token may have been seen by someone else, delete or roll it in Cloudflare at once. Then check **Workers & Pages > og-share > Deployments** for uploads you did not make.
+
+From your own machine, `cd backend && npm ci && npx wrangler login && npm run deploy` works without this token, but `wrangler login` gives that machine wide access to the account. Run `npx wrangler logout` afterwards.
 
 ## 4. Development
 
@@ -48,7 +82,8 @@ Node 22.18 or newer.
 | Command in `backend/` | What it does |
 | --- | --- |
 | `npm run dev` | Node server and website on <http://localhost:8787/connect> |
-| `npm run dev:worker` | The same on Cloudflare's runtime |
+| `npm run dev:worker` | The same on Cloudflare's runtime. Restart it after changing `web/` |
+| `npm run build` | Checks the Cloudflare settings and prepares the files to deploy. Needs no account |
 | `npm test`, `npm run test:e2e` | Tests on Node |
 | `npm run test:worker`, `npm run test:worker:e2e` | The same tests on Cloudflare's runtime |
 
