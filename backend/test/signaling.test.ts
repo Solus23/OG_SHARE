@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
-import { loadConfig } from '../src/config.ts';
 import { NodeDatabase } from '../src/db-node.ts';
-import { silentLogger } from '../src/logger.ts';
-import { Metrics } from '../src/metrics.ts';
-import { Relay } from '../src/relay.ts';
-import { Sessions, type Session } from '../src/sessions.ts';
-import type { PeerSocket } from '../src/socket.ts';
+import { Sessions } from '../src/sessions.ts';
+import { RATE, sendWhileClockJumps } from './clock-jump.ts';
 import { boot, call, newIdentity, onWorker, openRelay, pair, TestPeer, until, type Booted } from './helpers.ts';
 
 let server: Booted;
@@ -283,31 +278,15 @@ test('the relay bandwidth cap holds and a slow receiver bounds memory', async ()
   }
 });
 
-test('a sender that was slowed down continues after the server clock is set back', async (t) => {
-  const socket = () => Object.assign(new EventEmitter(), {
-    readyState: 1,
-    bufferedAmount: 0,
-    isPaused: false,
-    send() {},
-    close() {},
-    terminate() {},
-    ping() {},
-    pause() { this.isPaused = true; },
-    resume() { this.isPaused = false; },
-  }) satisfies PeerSocket;
-  const config = loadConfig({ APP_ENV: 'test', STUN_URLS: 'none', RELAY_MAX_MBPS: '8' });
-  const relay = new Relay(config, new NodeDatabase(':memory:'), new Metrics(), silentLogger);
-  const { tickets } = relay.open({ id: 's', relayBytes: 0 } as Session, 'a', 'b');
-  const [a, b] = [socket(), socket()];
-  relay.attach(a, tickets.get('a'), 0);
-  relay.attach(b, tickets.get('b'), 0);
-  a.emit('message', Buffer.alloc(1_100_000), true); // 0.1 MB over the burst: a wait of 0.1 s.
-  assert.ok(a.isPaused);
-  const now = Date.now;
-  t.mock.method(Date, 'now', () => now() - 60_000);
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  assert.ok(!a.isPaused);
-  a.emit('message', Buffer.alloc(100_000), true);
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  assert.ok(!a.isPaused, 'the clock change is not added to the wait');
-});
+for (const [change, jumpMs] of [['is steady', 0], ['is set back 5 ms', -5], ['is set back a minute', -60_000], ['is set forward 5 ms', 5], ['is set forward a minute', 60_000]] as const) {
+  test(`the relay speed limit holds and nothing stalls when the server clock ${change}`, async () => {
+    const seconds = 2.5;
+    const { bytes, longestWaitMs } = onWorker
+      ? await (await import('./worker-host.ts')).sendWhileClockJumpsInWorkerd(jumpMs, seconds)
+      : await sendWhileClockJumps(jumpMs, seconds);
+    const allowed = RATE * (1 + seconds); // A burst of one second, then the limit.
+    assert.ok(bytes <= allowed + 200_000, `${bytes} bytes sent, ${allowed} allowed`);
+    assert.ok(bytes >= allowed * 0.8, `only ${bytes} of ${allowed} bytes sent`);
+    assert.ok(longestWaitMs < 600, `the sender waited ${longestWaitMs} ms`);
+  });
+}
