@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
+import { loadConfig } from '../src/config.ts';
 import { NodeDatabase } from '../src/db-node.ts';
-import { Sessions } from '../src/sessions.ts';
-import { boot, call, newIdentity, onWorker, openRelay, pair, TestPeer, type Booted } from './helpers.ts';
+import { silentLogger } from '../src/logger.ts';
+import { Metrics } from '../src/metrics.ts';
+import { Relay } from '../src/relay.ts';
+import { Sessions, type Session } from '../src/sessions.ts';
+import type { PeerSocket } from '../src/socket.ts';
+import { boot, call, newIdentity, onWorker, openRelay, pair, TestPeer, until, type Booted } from './helpers.ts';
 
 let server: Booted;
 before(async () => { server = await boot(); });
@@ -206,7 +212,7 @@ test('the relay forwards opaque frames only between ticket holders', async () =>
   const frame = Buffer.from([0, 1, 2, 255]);
   a.socket.send(frame);
   b.socket.send(frame);
-  while (!a.frames.length || !b.frames.length) await new Promise((r) => setTimeout(r, 5));
+  await until(() => a.frames.length && b.frames.length, 'a frame on both sides');
   assert.deepEqual(b.frames[0], frame);
   assert.equal(await (await openRelay(server, 'wrong')).closed, 4401);
   assert.equal(await (await openRelay(server, mine.payload.ticket)).closed, 4400, 'a lane cannot be hijacked');
@@ -269,10 +275,39 @@ test('the relay bandwidth cap holds and a slow receiver bounds memory', async ()
     await Promise.all([a.opened, b.opened]);
     const started = Date.now();
     for (let i = 0; i < 25; i++) a.socket.send(Buffer.alloc(100_000));
-    while (b.frames.length < 25) await new Promise((r) => setTimeout(r, 10));
+    await until(() => b.frames.length === 25, 'all frames');
     const seconds = (Date.now() - started) / 1000;
     assert.ok(seconds > 1 && seconds < 4, `2.5 MB took ${seconds}s`);
   } finally {
     await capped.close();
   }
+});
+
+test('a sender that was slowed down continues after the server clock is set back', async (t) => {
+  const socket = () => Object.assign(new EventEmitter(), {
+    readyState: 1,
+    bufferedAmount: 0,
+    isPaused: false,
+    send() {},
+    close() {},
+    terminate() {},
+    ping() {},
+    pause() { this.isPaused = true; },
+    resume() { this.isPaused = false; },
+  }) satisfies PeerSocket;
+  const config = loadConfig({ APP_ENV: 'test', STUN_URLS: 'none', RELAY_MAX_MBPS: '8' });
+  const relay = new Relay(config, new NodeDatabase(':memory:'), new Metrics(), silentLogger);
+  const { tickets } = relay.open({ id: 's', relayBytes: 0 } as Session, 'a', 'b');
+  const [a, b] = [socket(), socket()];
+  relay.attach(a, tickets.get('a'), 0);
+  relay.attach(b, tickets.get('b'), 0);
+  a.emit('message', Buffer.alloc(1_100_000), true); // 0.1 MB over the burst: a wait of 0.1 s.
+  assert.ok(a.isPaused);
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() - 60_000);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.ok(!a.isPaused);
+  a.emit('message', Buffer.alloc(100_000), true);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.ok(!a.isPaused, 'the clock change is not added to the wait');
 });

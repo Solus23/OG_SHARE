@@ -51,7 +51,7 @@ export class Relay {
   private readonly links = new Map<string, Link>();
   private readonly tickets = new Map<string, { link: Link; side: Side }>();
   private readonly usage = new Map<string, number>();
-  private readonly throttledUntil = new WeakMap<PeerSocket, number>();
+  private readonly throttled = new WeakMap<PeerSocket, ReturnType<typeof setTimeout>>();
 
   constructor(config: Config, db: Database, metrics: Metrics, log: Logger) {
     this.config = config;
@@ -161,14 +161,18 @@ export class Relay {
 
     // Backpressure: stop reading from the sender while the receiver is behind, so memory stays bounded.
     const maybeResume = () => {
-      if (from.isPaused && Date.now() >= (this.throttledUntil.get(from) ?? 0) && to.bufferedAmount < LOW_WATER) from.resume();
+      if (from.isPaused && !this.throttled.has(from) && to.bufferedAmount < LOW_WATER) from.resume();
     };
     to.send(data, { binary: true, compress: false }, maybeResume);
     const wait = this.throttleMs(link, data.length);
     if (wait > 0) {
-      this.throttledUntil.set(from, Date.now() + wait);
       from.pause();
-      setTimeout(maybeResume, wait + 1);
+      clearTimeout(this.throttled.get(from));
+      // The timer alone ends the wait. Comparing clock times here left the sender paused forever after a clock change.
+      this.throttled.set(from, setTimeout(() => {
+        this.throttled.delete(from);
+        maybeResume();
+      }, wait));
     } else if (to.bufferedAmount > HIGH_WATER) {
       from.pause();
     }
@@ -193,7 +197,7 @@ export class Relay {
     const rate = this.config.relayMaxBytesPerSecond;
     if (rate === 0) return 0;
     const now = Date.now();
-    link.budget = Math.min(rate, link.budget + ((now - link.budgetAtMs) / 1000) * rate) - bytes;
+    link.budget = Math.min(rate, link.budget + (Math.max(0, now - link.budgetAtMs) / 1000) * rate) - bytes;
     link.budgetAtMs = now;
     return link.budget >= 0 ? 0 : Math.ceil((-link.budget / rate) * 1000);
   }
