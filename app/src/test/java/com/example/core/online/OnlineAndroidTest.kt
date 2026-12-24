@@ -135,6 +135,11 @@ class OnlineAndroidTest {
         assertEquals("a (1).txt", second.name)
         FolderSink(folder.root, "b.txt", 5).apply { write(0, ByteArray(5)) }.discard()
         assertEquals(setOf("a.txt", "a (1).txt"), folder.root.list()!!.toSet())
+        repeat(2) { // The name is 304 bytes long; the disk allows 255.
+            val saved = java.io.File(FolderSink(folder.root, OnlineTransfers.safeName("\u0939".repeat(100) + ".pdf"), 1).run { write(0, ByteArray(1)); commit() })
+            assertEquals("pdf", saved.extension)
+            assertTrue(saved.isFile)
+        }
         assertEquals("STORAGE", (runCatching { FolderSink(folder.root, "c", Long.MAX_VALUE) }.exceptionOrNull() as OnlineException).code)
     }
 }

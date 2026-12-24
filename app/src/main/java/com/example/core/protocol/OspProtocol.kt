@@ -17,6 +17,9 @@ object OspProtocol {
     const val PROTOCOL_VERSION = "1.0.0"
     const val MDNS_SERVICE_TYPE = "_ogshare._tcp."
     const val URI_SCHEME = "ogshare"
+    private const val MAX_FILE_NAME_LENGTH = 180 // The desktop apps cut longer names.
+    private const val MAX_FILE_NAME_BYTES = 200
+    private const val MAX_EXTENSION_LENGTH = 16
 
     val moshi: Moshi by lazy {
         Moshi.Builder()
@@ -52,7 +55,30 @@ object OspProtocol {
             .replace(Regex("[\\u0000-\\u001F<>:\"/|?*]"), "_")
             .trim()
             .trimStart('.')
-        return if (base.isEmpty()) "shared_file.bin" else base.take(180)
+        return if (base.isEmpty()) "shared_file.bin" else shortenFileName(base)
+    }
+
+    /**
+     * Android limits a name to 255 bytes, not characters, so a long name in Hindi or Japanese reaches it early.
+     * Shortens the part before the extension, which decides how the file opens. Leaves room for additions such as " (1)".
+     * A code made from the full name keeps "… part 1" and "… part 2" apart: local sharing replaces files of the same name.
+     */
+    private fun shortenFileName(name: String): String {
+        if (name.length <= MAX_FILE_NAME_LENGTH && name.toByteArray().size <= MAX_FILE_NAME_BYTES) return name
+        val dot = name.lastIndexOf('.')
+        val extension = if (dot > 0 && name.length - dot <= MAX_EXTENSION_LENGTH) name.substring(dot) else ""
+        val stem = name.dropLast(extension.length)
+        val ending = "~" + name.hashCode().toUInt().toString(16).padStart(8, '0') + extension
+        val limit = MAX_FILE_NAME_BYTES - ending.toByteArray().size
+        var bytes = 0
+        var end = 0
+        while (end < stem.length) { // By code point, so an emoji is never cut in half.
+            val next = stem.offsetByCodePoints(end, 1)
+            bytes += stem.substring(end, next).toByteArray().size
+            if (bytes > limit || next + ending.length > MAX_FILE_NAME_LENGTH) break
+            end = next
+        }
+        return stem.substring(0, end).trimEnd() + ending
     }
 
     fun buildPairingUri(
