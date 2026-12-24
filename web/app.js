@@ -86,8 +86,8 @@
       format: 'Browser App',
       minOs: 'Modern evergreen browsers',
       arch: 'Browser',
-      summary: 'Cross-platform browser receiver landing experience (WebRTC DataChannel planned).',
-      channelNote: 'Cannot replace native OS background transfers; awaits Arena.ai signaling.'
+      summary: 'Send and receive files in the browser, with nothing to install.',
+      channelNote: 'Keep the tab open during a transfer. Uses the online server.'
     }
   ];
 
@@ -96,6 +96,8 @@
   let activeFilter = 'All';
   let releaseManifest = { version: '1.0.0', channel: 'development', artifacts: [] };
   let recommendation = detectEnvironment();
+  let onlineConfigured = false;
+  let onlineBadge = { label: 'CHECKING SERVER', cls: 'badge badge-neutral' };
 
   function detectEnvironment() {
     const ua = (navigator.userAgent || '').toLowerCase();
@@ -255,9 +257,16 @@
     }
   }
 
+  function renderWebAction(container) {
+    const link = el('a', onlineConfigured ? 'btn btn-primary' : 'btn btn-secondary', 'Open Web Receiver');
+    link.href = './connect';
+    container.appendChild(link);
+  }
+
   function renderEditionCard(edition, isRecommended) {
     const artifact = findArtifact(edition.id);
-    const badgeInfo = buildStatusBadge(artifact);
+    const isWeb = edition.id === 'WEB_RECEIVER';
+    const badgeInfo = isWeb ? onlineBadge : buildStatusBadge(artifact);
     const card = el('article', isRecommended ? 'edition-card is-recommended' : 'edition-card');
 
     const top = el('div', 'edition-top');
@@ -290,7 +299,8 @@
     }
 
     const actions = el('div', 'actions');
-    renderEditionActions(actions, artifact);
+    if (isWeb) renderWebAction(actions);
+    else renderEditionActions(actions, artifact);
     card.appendChild(actions);
 
     return card;
@@ -363,8 +373,62 @@
     renderGrid();
   }
 
+  /** The backend reads GitHub Releases, so new builds appear without redeploying this site. */
+  function applyLiveReleases(releases) {
+    const latest = releases.find((r) => !r.prerelease) || releases[0];
+    if (!latest || !Array.isArray(latest.assets)) return;
+    // First match wins. The names and labels are those of build-and-release.yml.
+    const builds = {
+      ANDROID_PERFORMANCE: [[/^og-share-android-release\.apk$/, 'available'], [/^og-share-android-debug\.apk$/, 'debug-build']],
+      WINDOWS: [[/windows-setup.*\.exe$/, 'unsigned-preview'], [/\.exe$/, 'unsigned-preview']],
+      MACOS: [[/arm64.*\.dmg$/, 'unsigned-preview'], [/\.dmg$/, 'unsigned-preview']],
+      LINUX: [[/\.AppImage$/, 'available'], [/\.deb$/, 'available']],
+      IOS_IPADOS: [[/\.ipa$/, 'unsigned-ipa']]
+    };
+    const find = (id) => {
+      for (const [name, status] of builds[id] || []) {
+        const asset = latest.assets.find((a) => name.test(a.name));
+        if (asset) return { url: asset.url, sha256: asset.sha256, sizeBytes: asset.sizeBytes, status };
+      }
+      return null;
+    };
+    releaseManifest = {
+      ...releaseManifest,
+      version: String(latest.version).replace(/^v/, ''),
+      channel: latest.prerelease ? 'prerelease' : 'stable',
+      artifacts: releaseManifest.artifacts.map((entry) => ({ ...entry, ...find(entry.id) }))
+    };
+  }
+
+  function setOnlineStatus(label, cls) {
+    onlineBadge = { label, cls: `badge ${cls}` };
+    const badge = document.getElementById('online-status');
+    if (!badge) return;
+    badge.textContent = label;
+    badge.className = onlineBadge.cls;
+  }
+
+  async function checkOnline() {
+    let base = null;
+    try {
+      base = (await (await fetch('./config.json', { cache: 'no-store' })).json()).apiBase;
+    } catch {
+      // Treated as not configured.
+    }
+    if (typeof base !== 'string') return setOnlineStatus('NOT SET UP YET', 'badge-neutral');
+    onlineConfigured = true;
+    const get = (path) => fetch(base + path, { signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+    await Promise.all([
+      get('/healthz').then(() => setOnlineStatus('SERVER ONLINE', 'badge-success'), () => setOnlineStatus('SERVER UNREACHABLE', 'badge-warning')),
+      get('/v1/releases').then((data) => applyLiveReleases(data.releases || []), () => {})
+    ]);
+  }
+
   renderFilters();
   renderRecommended();
   renderGrid();
-  loadReleaseManifest();
+  loadReleaseManifest().then(checkOnline).then(() => {
+    renderRecommended();
+    renderGrid();
+  });
 })();

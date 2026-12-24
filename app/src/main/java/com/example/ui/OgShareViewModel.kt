@@ -31,6 +31,12 @@ import com.example.core.library.DeviceStorageSummary
 import com.example.core.library.LibraryQueryEngine
 import com.example.core.motion.CoordinatedAnimationEngine
 import com.example.core.motion.CoordinatedAnimationState
+import com.example.core.online.OnlineCatalog
+import com.example.core.online.OnlineClient
+import com.example.core.online.OnlineException
+import com.example.core.online.OnlineInvite
+import com.example.core.online.OnlineServerState
+import com.example.core.online.OnlineSnapshot
 import com.example.core.platform.AccessCenterEntry
 import com.example.core.platform.AndroidDiscoveryAdapter
 import com.example.core.platform.DeviceRenderingCapabilities
@@ -88,9 +94,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -111,6 +119,7 @@ class OgShareViewModel(
     private val identityKeyManager = container.identityKeyManager
     private val relayClient = container.relayClient
     private val hyperFlowEngine = container.hyperFlowEngine
+    private val onlineController = container.onlineController
 
     val preferences: StateFlow<OgPreferences> = prefsRepo.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OgPreferences())
@@ -188,14 +197,21 @@ class OgShareViewModel(
     private val _transportMode = MutableStateFlow(OspTransportMode.BALANCED)
     val transportMode: StateFlow<OspTransportMode> = _transportMode.asStateFlow()
 
-    private val _allowRelayFallback = MutableStateFlow(false)
-    val allowRelayFallback: StateFlow<Boolean> = _allowRelayFallback.asStateFlow()
+    val allowRelayFallback: StateFlow<Boolean> = preferences.map { it.allowRelayFallback }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private val _activeQrTurbo = MutableStateFlow<QrTurboPayload?>(null)
     val activeQrTurbo: StateFlow<QrTurboPayload?> = _activeQrTurbo.asStateFlow()
 
-    val relayStatus: RelayStatusSnapshot
-        get() = relayClient.status()
+    val relayStatus: StateFlow<RelayStatusSnapshot> = combine(onlineController.state, preferences) { online, prefs ->
+        if (online.server != OnlineServerState.ONLINE) return@combine relayClient.status()
+        RelayStatusSnapshot(
+            serverConfigured = true,
+            endpointLabel = Uri.parse(prefs.run { onlineRelayUrl.ifBlank { onlineServerUrl } }).host.orEmpty(),
+            maxSessionQuotaMb = online.relayQuotaMb ?: 0,
+            note = "Used only when no direct connection is possible. The relay sees ciphertext only."
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), relayClient.status())
 
     private val _signalingValidationNote = MutableStateFlow<String?>(null)
     val signalingValidationNote: StateFlow<String?> = _signalingValidationNote.asStateFlow()
@@ -256,8 +272,25 @@ class OgShareViewModel(
     private val _hardwareEcosystemStatus = MutableStateFlow(inspectHardwareEcosystem(application))
     val hardwareEcosystemStatus: StateFlow<HardwareEcosystemStatus> = _hardwareEcosystemStatus.asStateFlow()
 
-    private val _onlineModeState = MutableStateFlow(OnlineModeUiState())
-    val onlineModeState: StateFlow<OnlineModeUiState> = _onlineModeState.asStateFlow()
+    private val onlineSignalingNote = MutableStateFlow<String?>(null)
+    private val onlineRelayNote = MutableStateFlow<String?>(null)
+    private val onlineConnectionNote = MutableStateFlow<String?>(null)
+
+    val onlineSession: StateFlow<OnlineSnapshot> = onlineController.state
+    val onlineInvite: StateFlow<OnlineInvite?> = onlineController.pendingInvite
+
+    private val _onlineCatalogs = MutableStateFlow<Map<String, OnlineCatalog>>(emptyMap())
+    val onlineCatalogs: StateFlow<Map<String, OnlineCatalog>> = _onlineCatalogs.asStateFlow()
+
+    val onlineModeState: StateFlow<OnlineModeUiState> = combine(
+        preferences,
+        onlineController.state,
+        onlineSignalingNote,
+        onlineRelayNote,
+        onlineConnectionNote
+    ) { prefs, online, signalingNote, relayNote, checkNote ->
+        OnlineModeUiState.from(prefs, online, signalingNote, relayNote, checkNote)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OnlineModeUiState())
 
     val smartSuggestions: StateFlow<List<SmartShareSuggestion>> = combine(
         _smartSharingConsent,
@@ -695,6 +728,7 @@ class OgShareViewModel(
     fun rotateIdentityKey() {
         val next = identityKeyManager.rotateIdentity()
         _deviceIdentity.value = next
+        onlineController.identityChanged()
         _cryptoSelfCheck.value = null
         _statusBanner.value = "Rotated device identity key (${next.shortFingerprint})."
     }
@@ -715,9 +749,9 @@ class OgShareViewModel(
     }
 
     fun setAllowRelayFallback(enabled: Boolean) {
-        _allowRelayFallback.value = enabled
+        viewModelScope.launch { prefsRepo.setAllowRelayFallback(enabled) }
         _statusBanner.value = if (enabled) {
-            "Encrypted relay fallback enabled (requires configured relay host)."
+            "Encrypted relay fallback enabled for online sessions."
         } else {
             "Direct encrypted transport only (relay disabled)."
         }
@@ -1031,56 +1065,83 @@ class OgShareViewModel(
     }
 
     fun setOnlineModeEnabled(enabled: Boolean) {
-        _onlineModeState.value = _onlineModeState.value.copy(
-            onlineModeEnabled = enabled,
-            connectionNote = if (enabled) {
-                "UI preview active. No online server connected (ready for Arena.ai)."
-            } else {
-                "Offline-first mode active. No online server connected (ready for Arena.ai)."
-            }
-        )
+        onlineConnectionNote.value = null
+        viewModelScope.launch { prefsRepo.setOnlineEnabled(enabled) }
     }
 
+    /** Saves a valid address; the online client then connects to it by itself. */
     fun validateOnlineSignalingUrl(rawUrl: String) {
         val clean = rawUrl.trim()
-        SignalingEndpointValidator.validateRemoteSignalingUrl(clean)
-            .onSuccess { uri ->
-                _onlineModeState.value = _onlineModeState.value.copy(
-                    signalingUrl = clean,
-                    signalingNote = "VALID · Signaling WSS format accepted (${uri.host}). Not connected."
-                )
-            }
-            .onFailure { err ->
-                _onlineModeState.value = _onlineModeState.value.copy(
-                    signalingUrl = clean,
-                    signalingNote = "BLOCKED · ${err.message}"
-                )
-            }
+        onlineConnectionNote.value = null
+        onlineSignalingNote.value = if (clean.isEmpty()) {
+            viewModelScope.launch { prefsRepo.setOnlineServerUrl("") }
+            null
+        } else {
+            SignalingEndpointValidator.validateRemoteSignalingUrl(clean).fold(
+                onSuccess = { uri ->
+                    viewModelScope.launch { prefsRepo.setOnlineServerUrl(clean) }
+                    "VALID · Saved (${uri.host})."
+                },
+                onFailure = { "BLOCKED · ${it.message}" }
+            )
+        }
     }
 
+    /** An empty address means the main server also relays. */
     fun validateOnlineRelayUrl(rawUrl: String) {
         val clean = rawUrl.trim()
-        CloudRelayDeploymentPolicy.validateCustomRelayUrl(clean)
-            .onSuccess { validated ->
-                _onlineModeState.value = _onlineModeState.value.copy(
-                    relayUrl = clean,
-                    relayNote = "VALID · Relay WSS format accepted ($validated). Not connected."
-                )
-            }
-            .onFailure { err ->
-                _onlineModeState.value = _onlineModeState.value.copy(
-                    relayUrl = clean,
-                    relayNote = "BLOCKED · ${err.message}"
-                )
-            }
+        onlineRelayNote.value = if (clean.isEmpty()) {
+            viewModelScope.launch { prefsRepo.setOnlineRelayUrl("") }
+            null
+        } else {
+            CloudRelayDeploymentPolicy.validateCustomRelayUrl(clean).fold(
+                onSuccess = {
+                    viewModelScope.launch { prefsRepo.setOnlineRelayUrl(clean) }
+                    "VALID · Saved. Used when a direct connection is not possible."
+                },
+                onFailure = { "BLOCKED · ${it.message}" }
+            )
+        }
     }
 
     fun checkOnlineBackendStatus() {
-        _onlineModeState.value = _onlineModeState.value.copy(
-            connectionNote = "No online backend connected yet — signaling & relay remain reserved for Arena.ai."
-        )
-        _statusBanner.value = "Online backend not configured (offline-first build)."
+        viewModelScope.launch {
+            onlineConnectionNote.value = "Checking the server…"
+            onlineConnectionNote.value = onlineController.checkServer(preferences.value.onlineServerUrl)
+        }
     }
+
+    /** Runs a user action on the online client and shows its error, if any. */
+    fun runOnline(action: suspend OnlineClient.() -> Unit) {
+        viewModelScope.launch {
+            try {
+                onlineController.client().action()
+            } catch (error: OnlineException) {
+                if (error.code != "CANCELLED") _statusBanner.value = error.message
+            } catch (_: IOException) {
+                _statusBanner.value = "The online server could not be reached."
+            }
+        }
+    }
+
+    fun sendOnline(peerId: String, uris: List<Uri>) {
+        if (uris.isNotEmpty()) runOnline { send(peerId, onlineController.open(uris)) }
+    }
+
+    /** Lets one verified device browse and download exactly these files for ten minutes. */
+    fun shareOnline(peerId: String, uris: List<Uri>) {
+        if (uris.isNotEmpty()) runOnline { shareFiles(peerId, onlineController.open(uris), ttlSeconds = 600) }
+    }
+
+    fun browseOnline(peerId: String) = runOnline { _onlineCatalogs.value += peerId to browse(peerId) }
+
+    fun joinOnlineInvite() {
+        val invite = onlineInvite.value ?: return
+        onlineController.clearInvite()
+        runOnline { joinWithInvite(invite) }
+    }
+
+    fun dismissOnlineInvite() = onlineController.clearInvite()
 
     private fun inspectHardwareEcosystem(app: Application): HardwareEcosystemStatus {
         val nfcAdapter = runCatching { NfcAdapter.getDefaultAdapter(app) }.getOrNull()

@@ -16,3 +16,15 @@ This repository currently hosts **Milestone 1 (M1)** of the **native Android app
 - **No Fake Data**: No fabricated nearby peers, no fake transfer progress, no bundled mock library files.
 
 See `/docs/` for architecture, OSP protocol specification, security posture, and device compatibility.
+
+## Online Sharing
+
+Devices on different networks can share through a link, QR code or room code. Files go directly between devices when possible and otherwise through a relay that sees only encrypted data. Offline sharing works without it.
+
+- `backend/`: signaling, encrypted relay and API (Node.js)
+- `web/`: download page and the browser version of OG Share
+- `app/src/main/java/com/example/core/online/`: Android client
+
+To try it locally with Node 22.18 or newer: `cd backend && npm ci && npm run dev`, then open <http://localhost:8787/connect> in two browser windows.
+
+The online services are not deployed yet. See [what was tested](docs/ONLINE_STATUS.md), [the protocol](docs/ONLINE_PROTOCOL.md) and [deployment](docs/DEPLOYMENT.md).

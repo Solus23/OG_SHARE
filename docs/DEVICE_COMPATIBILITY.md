@@ -8,11 +8,11 @@
 | **OG Share Performance** (Android) | Website / GitHub Releases APK (Play optional) | Android 8.0+ (`API 26+` target; M1 minSdk 24) | `arm64-v8a`, `armeabi-v7a` | `Build-only (M1 baseline)` |
 | **OG Share Compatibility** (Android) | Website / GitHub Releases APK | Android 7.0+ (`API 24+`) | `arm64-v8a`, `armeabi-v7a` | `Not implemented` |
 | **Samsung Galaxy A14 5G** (Ref. Device) | Target for **Performance** edition | Android 13–15 | `arm64-v8a` | `Not tested` (no physical hardware in cloud container) |
-| **iOS / iPadOS** | App Store / TestFlight only *(no direct web sideload claim)* | TBD (`Needs validation`) | `arm64` | `Platform restricted` |
-| **Windows** | MSIX / Installer / Portable | Windows 10/11 | `x64`, `ARM64` | `Not implemented` |
-| **macOS** | Signed/Notarized DMG / App Bundle | TBD (`Needs validation`) | `arm64`, `x64` | `Not implemented` |
-| **Linux** | AppImage / Flatpak / DEB / RPM | TBD (`Needs validation`) | `x64`, `arm64` | `Not implemented` |
-| **Web Portal & Receiver** | Vercel (Next.js) | Modern evergreen browsers | Browser | `Not implemented` |
+| **iOS / iPadOS** | Unsigned `.ipa`, installed with a sideloading tool | See `apple/ios/project.yml` | `arm64` | `Preview: local network only; built and unit tested in CI, not tested on a device` |
+| **Windows** | Unsigned installer / portable `.exe` | Windows 10/11 | `x64` | `Preview: local network only; built in CI, not tested on a PC` |
+| **macOS** | Unsigned DMG / ZIP | TBD (`Needs validation`) | `arm64` (DMG and ZIP), `x64` (ZIP) | `Preview: local network only; not tested on a Mac` |
+| **Linux** | AppImage / DEB | TBD (`Needs validation`) | `x64` | `Preview: local network only; built in CI, not tested on a PC` |
+| **Web Portal & Receiver** | Static site, free Cloudflare plan | Chrome tested; Firefox and Safari not tested | Browser | `Implemented, not deployed` |
 
 ## Milestone Boundary Confirmation
 

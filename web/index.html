@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>OG Share — Download Centre</title>
   <meta name="description" content="Platform-aware OG Share download portal. Direct offline-first sharing via OSP v1.0 with SHA-256 verified GitHub Releases.">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -21,6 +22,7 @@
       <nav class="topnav" aria-label="Primary">
         <a href="#recommended">Download</a>
         <a href="#editions">All Editions</a>
+        <a href="./connect">Share online</a>
         <a href="#install-guide">Install Guide</a>
         <a href="#online-boundary">Architecture</a>
       </nav>
@@ -33,7 +35,7 @@
       <h1>Install <span class="accent">OG Share</span> directly on any device</h1>
       <p class="hero-sub">
         Unofficial, third-party builds distributed directly from GitHub Releases with SHA-256 checksums —
-        no app store required. No fake links, no trackers, and no cloud relay hosted on this portal.
+        no app store required. No fake links and no trackers.
       </p>
     </section>
 
@@ -105,24 +107,24 @@
     <section id="online-boundary" class="section">
       <div class="section-head">
         <h2>Online Mode &amp; Hosting Boundary</h2>
-        <span class="badge badge-warning">NO SERVER ON VERCEL</span>
+        <span class="badge badge-info">END-TO-END ENCRYPTED</span>
       </div>
       <div class="boundary-grid">
         <article class="neo-card">
           <h3>This Portal (Vercel)</h3>
           <p class="muted">
-            Static Download Centre and Web Receiver landing page only.
-            Never runs WebSocket signaling, STUN/TURN servers, or file relays.
+            Downloads and the browser version of OG Share.
+            Signaling and file relays run on a separate server, never here.
           </p>
           <span class="badge badge-success">STATIC &amp; SAFE</span>
         </article>
         <article class="neo-card">
           <h3>Online P2P &amp; Encrypted Relay</h3>
           <p class="muted">
-            Cross-network discovery, room codes, and zero-knowledge ciphertext relay are reserved for
-            dedicated external infrastructure configured via Arena.ai.
+            Connect devices on different networks with a link, QR code or room code. Files go directly
+            between devices when possible, otherwise through a relay that only sees encrypted data.
           </p>
-          <span class="badge badge-neutral">AWAITING BACKEND</span>
+          <span id="online-status" class="badge badge-neutral" role="status">CHECKING SERVER</span>
         </article>
         <article class="neo-card">
           <h3>Security Verification</h3>

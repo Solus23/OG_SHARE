@@ -1,0 +1,72 @@
+name: OG Share Backend CI
+
+on:
+  workflow_call:
+  push:
+    paths: ['backend/**', 'web/**', '.github/workflows/backend-ci.yml']
+  pull_request:
+    branches: [main]
+    paths: ['backend/**', 'web/**', '.github/workflows/backend-ci.yml']
+
+concurrency:
+  group: ogshare-backend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run typecheck
+      - name: Unit and integration tests
+        shell: bash
+        run: npm test 2>&1 | tee test.log
+      - name: Browser tests (Chrome to Chrome, direct and relay)
+        shell: bash
+        run: npm run test:e2e 2>&1 | tee test.log
+      - name: The same tests on the Cloudflare build
+        shell: bash
+        run: npm run test:worker 2>&1 | tee test.log
+      - name: Browser tests on the Cloudflare build
+        shell: bash
+        run: npm run test:worker:e2e 2>&1 | tee test.log
+      - name: The Cloudflare settings are valid
+        run: npx wrangler deploy --dry-run
+      - name: Report failures
+        if: failure()
+        run: |
+          text=$(grep -A 25 '^not ok' test.log | head -c 3000 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Failed tests::$text"
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build image
+        run: docker build -t ogshare-backend backend
+      - name: The production image starts with production settings and reports healthy
+        run: |
+          docker run -d --name og -p 8080:8080 \
+            -e APP_ENV=production -e PUBLIC_URL=https://api.example.org \
+            -e ALLOWED_ORIGINS=https://www.example.org -e STUN_URLS=none ogshare-backend
+          for i in $(seq 20); do curl -fsS localhost:8080/healthz && exit 0; sleep 1; done
+          docker logs og; exit 1
+      - name: The image refuses to start with unsafe settings
+        run: "! docker run --rm -e APP_ENV=production ogshare-backend"

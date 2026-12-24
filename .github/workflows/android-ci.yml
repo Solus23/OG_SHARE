@@ -2,7 +2,15 @@ name: OG Share Android CI
 
 on:
   push:
-    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.kts'
+      - 'web/online/**'
+      - 'backend/src/**'
+      - 'backend/test/**'
+      - '.github/workflows/android-ci.yml'
+      - '.github/scripts/**'
   pull_request:
     branches: [main]
 
@@ -19,33 +27,60 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      # Robolectric's Android SDK 36 runtime needs Java 21; the app itself still targets Java 11.
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          # Branches keep a cache too; downloading everything on each run gets refused by Maven Central.
+          cache-read-only: false
+
+      # The interoperability test runs the real backend and the website's client library.
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Create a throwaway debug keystore
+        run: |
+          [ -f debug.keystore ] || keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000
 
       - name: Run unit and Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        shell: bash
+        env:
+          OG_INTEROP: '1'
+        run: .github/scripts/gradle.sh :app:testDebugUnitTest --no-daemon --continue
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        shell: bash
+        run: .github/scripts/gradle.sh :app:assembleDebug --no-daemon
+
+      - name: Report failures
+        if: failure()
+        run: python3 .github/scripts/annotate_failures.py gradle.log
 
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ogshare-android-test-reports
           path: app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: warn
 
       - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ogshare-android-debug-apk
           path: app/build/outputs/apk/debug/*.apk
