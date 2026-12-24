@@ -7,7 +7,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
-  "build": { "command": "node site.mjs", "watch_dir": "../web" },
+  // No "build" command here: wrangler would run it with the API token in its environment. "npm run build" does it.
   "assets": {
     "directory": ".site",
     // Everything else is a static file, which is free and not counted.
