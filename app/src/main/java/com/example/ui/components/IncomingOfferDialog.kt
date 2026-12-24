@@ -87,6 +87,14 @@ fun IncomingOfferDialog(
                             color = og.mutedText
                         )
                     }
+                    if (offer.sasCode.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "SAS CODE: ${offer.sasCode}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                            color = og.cyan
+                        )
+                    }
                 }
                 Text(
                     text = "${offer.fileNames.size} item(s) · ${formatBytes(offer.totalSizeBytes)}",

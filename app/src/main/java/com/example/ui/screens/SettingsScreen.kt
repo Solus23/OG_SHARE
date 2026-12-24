@@ -162,7 +162,7 @@ fun SettingsScreen(
                         color = og.mutedText
                     )
                 }
-                StatusBadge(label = "v1.0.0-M5", tone = StatusTone.INFO)
+                StatusBadge(label = "v1.0.0", tone = StatusTone.INFO)
             }
         }
 
@@ -388,7 +388,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 NeoInsetPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
                     Text(
-                        text = "Security Posture: EC P-256 identity key in AndroidKeyStore · Zero secrets in discovery or DataStore · Safe filename sanitizer active · TLS 1.3 policy enforced (live sockets M6).",
+                        text = "Security Posture: EC P-256 identity key in AndroidKeyStore · Zero secrets in discovery or DataStore · Safe filename sanitizer active · TLS 1.3 policy enforced (live LAN sockets active).",
                         style = MaterialTheme.typography.bodySmall,
                         color = og.mutedText
                     )
@@ -550,7 +550,7 @@ fun SettingsScreen(
                     color = cs.onSurface
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                CompatRow("Android (Kotlin/Compose)", "M1–M16 CORE", StatusTone.SUCCESS)
+                CompatRow("Android (Kotlin/Compose)", "v1.0.0 CORE", StatusTone.SUCCESS)
                 Spacer(modifier = Modifier.height(6.dp))
                 CompatRow("Ref Device: Galaxy A14 5G", "TARGET SPEC", StatusTone.INFO)
                 Spacer(modifier = Modifier.height(6.dp))

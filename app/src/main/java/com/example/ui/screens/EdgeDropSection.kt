@@ -34,6 +34,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import com.example.core.edgedrop.EdgeDropAutoDetector
+import com.example.core.edgedrop.EdgeDropDetectionResult
 import com.example.core.edgedrop.EdgeDropCatalog
 import com.example.core.edgedrop.EdgeDropDirection
 import com.example.core.edgedrop.EdgeDropPhase
@@ -61,6 +72,12 @@ fun EdgeDropSection(
     val outline = cs.outlineVariant
     val insetColor = og.inset
 
+    var autoDetectEnabled by remember { mutableStateOf(true) }
+    var padSize by remember { mutableStateOf(IntSize.Zero) }
+    var dragStart by remember { mutableStateOf<Offset?>(null) }
+    var dragCurrent by remember { mutableStateOf<Offset?>(null) }
+    var lastDetection by remember { mutableStateOf<EdgeDropDetectionResult?>(null) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -69,46 +86,111 @@ fun EdgeDropSection(
     ) {
         OgSectionHeader(
             title = "EdgeDrop Spatial Bridge",
-            badge = activeSession?.phase?.label?.uppercase() ?: "M9 CORE",
+            badge = activeSession?.phase?.label?.uppercase() ?: if (autoDetectEnabled) "AUTO-DETECT" else "MANUAL",
             badgeTone = when (activeSession?.phase) {
                 EdgeDropPhase.ARRIVED_DESKTOP -> StatusTone.SUCCESS
                 EdgeDropPhase.HANDOFF_REQUESTED, EdgeDropPhase.DRAGGING_TO_EDGE -> StatusTone.INFO
                 EdgeDropPhase.REJECTED, EdgeDropPhase.EXPIRED -> StatusTone.ERROR
-                else -> StatusTone.WARNING
+                else -> if (autoDetectEnabled) StatusTone.INFO else StatusTone.WARNING
             }
         )
 
         NeoCard(modifier = Modifier.fillMaxWidth()) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = Icons.Filled.DesktopWindows,
-                    contentDescription = null,
-                    tint = og.cyan
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Preferred Edge Drop Zone",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = cs.onSurface
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DesktopWindows,
+                        contentDescription = null,
+                        tint = og.cyan
                     )
-                    Text(
-                        text = "Bidirectional Phone ↔ PC drag zone via OSP v1.0 (not physical cursor warping)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = og.mutedText
-                    )
+                    Column {
+                        Text(
+                            text = "Auto-Detect Drop Zone & Direction",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = cs.onSurface
+                        )
+                        Text(
+                            text = "Drag anywhere on the pad below to detect edge, dock, workspace, or PC → Phone pull-in.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = og.mutedText
+                        )
+                    }
                 }
+                Switch(
+                    checked = autoDetectEnabled,
+                    onCheckedChange = { autoDetectEnabled = it },
+                    modifier = Modifier.testTag("edgedrop_autodetect_switch")
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Visual phone-to-edge schematic
+            // Interactive auto-detect schematic drop pad
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(84.dp)
+                    .height(116.dp)
+                    .onSizeChanged { padSize = it }
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(insetColor)
+                    .border(1.dp, if (dragCurrent != null) cyan.copy(alpha = 0.6f) else outline, RoundedCornerShape(14.dp))
+                    .pointerInput(autoDetectEnabled, padSize) {
+                        if (!autoDetectEnabled) return@pointerInput
+                        detectDragGestures(
+                            onDragStart = { start ->
+                                dragStart = start
+                                dragCurrent = start
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                dragCurrent = change.position
+                                val w = padSize.width.toFloat().coerceAtLeast(1f)
+                                val h = padSize.height.toFloat().coerceAtLeast(1f)
+                                val s = dragStart ?: change.position
+                                val det = EdgeDropAutoDetector.detect(
+                                    startNormX = s.x / w,
+                                    startNormY = s.y / h,
+                                    endNormX = change.position.x / w,
+                                    endNormY = change.position.y / h
+                                )
+                                lastDetection = det
+                                det.zone?.let { onSelectZone(it) }
+                                onSelectDirection(det.direction)
+                            },
+                            onDragEnd = {
+                                val s = dragStart
+                                val e = dragCurrent
+                                if (s != null && e != null) {
+                                    val w = padSize.width.toFloat().coerceAtLeast(1f)
+                                    val h = padSize.height.toFloat().coerceAtLeast(1f)
+                                    val det = EdgeDropAutoDetector.detect(
+                                        startNormX = s.x / w,
+                                        startNormY = s.y / h,
+                                        endNormX = e.x / w,
+                                        endNormY = e.y / h
+                                    )
+                                    lastDetection = det
+                                    det.zone?.let { onSelectZone(it) }
+                                    onSelectDirection(det.direction)
+                                }
+                                dragStart = null
+                                dragCurrent = null
+                            },
+                            onDragCancel = {
+                                dragStart = null
+                                dragCurrent = null
+                            }
+                        )
+                    }
+                    .testTag("edgedrop_autodetect_pad")
             ) {
                 val pad = 16f
                 val phoneW = size.width * 0.34f
@@ -134,39 +216,59 @@ fun EdgeDropSection(
                 when (selectedZone) {
                     EdgeZone.LEFT -> drawLine(
                         color = cyan,
-                        start = Offset(phoneLeft, phoneTop + 12f),
-                        end = Offset(phoneLeft, phoneTop + phoneH - 12f),
+                        start = Offset(10f, 18f),
+                        end = Offset(10f, size.height - 18f),
                         strokeWidth = strokeWidth,
                         cap = StrokeCap.Round
                     )
                     EdgeZone.RIGHT -> drawLine(
                         color = cyan,
-                        start = Offset(phoneLeft + phoneW, phoneTop + 12f),
-                        end = Offset(phoneLeft + phoneW, phoneTop + phoneH - 12f),
+                        start = Offset(size.width - 10f, 18f),
+                        end = Offset(size.width - 10f, size.height - 18f),
                         strokeWidth = strokeWidth,
                         cap = StrokeCap.Round
                     )
                     EdgeZone.TOP -> drawLine(
                         color = cyan,
-                        start = Offset(phoneLeft + 16f, phoneTop),
-                        end = Offset(phoneLeft + phoneW - 16f, phoneTop),
+                        start = Offset(size.width * 0.2f, 10f),
+                        end = Offset(size.width * 0.8f, 10f),
                         strokeWidth = strokeWidth,
                         cap = StrokeCap.Round
                     )
                     EdgeZone.BOTTOM -> drawLine(
                         color = cyan,
-                        start = Offset(phoneLeft + 16f, phoneTop + phoneH),
-                        end = Offset(phoneLeft + phoneW - 16f, phoneTop + phoneH),
+                        start = Offset(size.width * 0.2f, size.height - 10f),
+                        end = Offset(size.width * 0.8f, size.height - 10f),
                         strokeWidth = strokeWidth,
                         cap = StrokeCap.Round
                     )
-                    EdgeZone.FLOATING_DOCK, EdgeZone.DESKTOP_WORKSPACE -> drawRoundRect(
-                        color = cyan.copy(alpha = 0.85f),
-                        topLeft = Offset(phoneLeft + phoneW + 18f, phoneTop + 8f),
-                        size = Size(phoneW * 0.65f, phoneH - 16f),
-                        cornerRadius = CornerRadius(10f, 10f),
+                    EdgeZone.FLOATING_DOCK -> drawRoundRect(
+                        color = cyan.copy(alpha = 0.9f),
+                        topLeft = Offset(size.width * 0.28f, size.height - 24f),
+                        size = Size(size.width * 0.44f, 14f),
+                        cornerRadius = CornerRadius(8f, 8f),
                         style = Stroke(width = 4f)
                     )
+                    EdgeZone.DESKTOP_WORKSPACE -> drawRoundRect(
+                        color = cyan.copy(alpha = 0.7f),
+                        topLeft = Offset(phoneLeft + 10f, phoneTop + 10f),
+                        size = Size(phoneW - 20f, phoneH - 20f),
+                        cornerRadius = CornerRadius(12f, 12f),
+                        style = Stroke(width = 3f)
+                    )
+                }
+
+                val s = dragStart
+                val e = dragCurrent
+                if (s != null && e != null) {
+                    drawLine(
+                        color = cyan.copy(alpha = 0.65f),
+                        start = s,
+                        end = e,
+                        strokeWidth = 4f,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(color = cyan, radius = 10f, center = e)
                 }
             }
 
@@ -238,10 +340,11 @@ fun EdgeDropSection(
 
             NeoInsetPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
                 Text(
-                    text = activeSession?.statusNote
-                        ?: "No desktop EdgeDrop receiver paired yet. Honest mode: no simulated computer targets.",
+                    text = lastDetection?.summary
+                        ?: activeSession?.statusNote
+                        ?: "No desktop EdgeDrop receiver paired yet. Drag on the pad above to test auto-detection.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = og.mutedText
+                    color = if (lastDetection?.zone != null) og.cyan else og.mutedText
                 )
             }
 

@@ -1,0 +1,24 @@
+appId: com.ogshare.desktop.windows
+productName: OG Share
+directories:
+  output: dist
+files:
+  - main.js
+  - standalone.js
+  - package.json
+  - shared/**/*
+win:
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: og-share-windows-setup-${version}.${ext}
+portable:
+  artifactName: og-share-windows-portable-${version}.${ext}

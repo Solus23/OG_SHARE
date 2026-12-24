@@ -43,41 +43,41 @@
       id: 'IOS_IPADOS',
       name: 'OG Share for iOS & iPadOS',
       platform: 'Apple',
-      format: 'App Store / TestFlight',
-      minOs: 'TBD (Needs SDK validation)',
+      format: 'Unsigned IPA (Sideload)',
+      minOs: 'iOS / iPadOS 17+',
       arch: 'arm64',
-      summary: 'Native-inspired compact interface using public Apple SDK materials.',
-      channelNote: 'No direct website sideloading outside Apple distribution rules.'
+      summary: 'Universal SwiftUI app with strict TLS 1.3 Network.framework, Bonjour, and EdgeDrop Auto-Detect.',
+      channelNote: 'Unofficial direct install via AltStore, SideStore, or Sideloadly (7-day refresh on free Apple IDs).'
     },
     {
       id: 'WINDOWS',
       name: 'OG Share for Windows',
       platform: 'Windows',
-      format: 'MSIX / Installer',
+      format: 'EXE Setup / Portable',
       minOs: 'Windows 10 / 11',
-      arch: 'x64, ARM64',
-      summary: 'Desktop companion with tray integration and EdgeDrop destination zones.',
-      channelNote: 'Built via Windows GitHub Actions runner once companion source lands.'
+      arch: 'x64',
+      summary: 'Desktop companion with OSP v1.0.0 TLS 1.3 LAN engine and EdgeDrop Auto-Detect.',
+      channelNote: 'Unsigned direct installer — click More info → Run anyway in SmartScreen.'
     },
     {
       id: 'MACOS',
       name: 'OG Share for macOS',
       platform: 'macOS',
-      format: 'DMG / App Bundle',
-      minOs: 'TBD (Needs validation)',
+      format: 'DMG / ZIP',
+      minOs: 'macOS 12+',
       arch: 'arm64, x64',
-      summary: 'Universal desktop companion with Finder workflows and EdgeDrop support.',
-      channelNote: 'Requires macOS runner and Developer ID notarization.'
+      summary: 'Universal desktop companion with OSP v1.0.0 TLS 1.3 LAN engine and EdgeDrop Auto-Detect.',
+      channelNote: 'Unsigned direct build — right-click → Open on first launch to bypass Gatekeeper.'
     },
     {
       id: 'LINUX',
       name: 'OG Share for Linux',
       platform: 'Linux',
-      format: 'AppImage / Flatpak / DEB / RPM',
-      minOs: 'TBD (Needs validation)',
-      arch: 'x64, arm64',
-      summary: 'Wayland & X11 desktop companion with graceful compositor fallback.',
-      channelNote: 'Built via Linux GitHub Actions runner once companion source lands.'
+      format: 'AppImage / DEB',
+      minOs: 'Modern 64-bit Linux',
+      arch: 'x64',
+      summary: 'Wayland & X11 desktop companion with OSP v1.0.0 TLS 1.3 LAN engine and EdgeDrop Auto-Detect.',
+      channelNote: 'Direct install — chmod +x the AppImage or install the .deb package.'
     },
     {
       id: 'WEB_RECEIVER',
@@ -130,28 +130,28 @@
       return {
         editionId: 'IOS_IPADOS',
         platformLabel: 'iOS / iPadOS',
-        reason: 'Apple App Store / TestFlight distribution only (no direct website sideload).'
+        reason: 'Unsigned IPA for sideloading via AltStore, SideStore, or Sideloadly.'
       };
     }
     if (isWindows) {
       return {
         editionId: 'WINDOWS',
         platformLabel: 'Windows',
-        reason: 'Windows desktop installer (MSIX / EXE) recommended.'
+        reason: 'Direct Windows EXE installer / portable build recommended.'
       };
     }
     if (isMac) {
       return {
         editionId: 'MACOS',
         platformLabel: 'macOS',
-        reason: 'macOS Universal DMG recommended.'
+        reason: 'Direct macOS Universal DMG / ZIP build recommended.'
       };
     }
     if (isLinux) {
       return {
         editionId: 'LINUX',
         platformLabel: 'Linux',
-        reason: 'Linux AppImage / Flatpak / DEB / RPM recommended.'
+        reason: 'Direct Linux AppImage / DEB package recommended.'
       };
     }
     return {
@@ -217,6 +217,12 @@
     const safeUrl = artifact ? validateReleaseUrl(artifact.url) : null;
     if (safeUrl && artifact.status === 'debug-build') {
       return { label: 'DEBUG CI BUILD', cls: 'badge badge-warning' };
+    }
+    if (safeUrl && artifact.status === 'unsigned-preview') {
+      return { label: 'DIRECT INSTALL (UNSIGNED)', cls: 'badge badge-warning' };
+    }
+    if (safeUrl && artifact.status === 'unsigned-ipa') {
+      return { label: 'SIDELOAD IPA', cls: 'badge badge-warning' };
     }
     if (safeUrl) {
       return { label: 'VERIFIED RELEASE', cls: 'badge badge-success' };
@@ -371,16 +377,26 @@
   function applyLiveReleases(releases) {
     const latest = releases.find((r) => !r.prerelease) || releases[0];
     if (!latest || !Array.isArray(latest.assets)) return;
-    const release = latest.assets.find((a) => a.name === 'og-share-android-release.apk');
-    const asset = release || latest.assets.find((a) => a.name === 'og-share-android-debug.apk');
-    if (!asset) return;
+    // First match wins. The names and labels are those of build-and-release.yml.
+    const builds = {
+      ANDROID_PERFORMANCE: [[/^og-share-android-release\.apk$/, 'available'], [/^og-share-android-debug\.apk$/, 'debug-build']],
+      WINDOWS: [[/windows-setup.*\.exe$/, 'unsigned-preview'], [/\.exe$/, 'unsigned-preview']],
+      MACOS: [[/arm64.*\.dmg$/, 'unsigned-preview'], [/\.dmg$/, 'unsigned-preview']],
+      LINUX: [[/\.AppImage$/, 'available'], [/\.deb$/, 'available']],
+      IOS_IPADOS: [[/\.ipa$/, 'unsigned-ipa']]
+    };
+    const find = (id) => {
+      for (const [name, status] of builds[id] || []) {
+        const asset = latest.assets.find((a) => name.test(a.name));
+        if (asset) return { url: asset.url, sha256: asset.sha256, sizeBytes: asset.sizeBytes, status };
+      }
+      return null;
+    };
     releaseManifest = {
       ...releaseManifest,
       version: String(latest.version).replace(/^v/, ''),
       channel: latest.prerelease ? 'prerelease' : 'stable',
-      artifacts: releaseManifest.artifacts.map((entry) => (entry.id === 'ANDROID_PERFORMANCE'
-        ? { ...entry, url: asset.url, sha256: asset.sha256, sizeBytes: asset.sizeBytes, status: release ? 'available' : 'debug-build' }
-        : entry))
+      artifacts: releaseManifest.artifacts.map((entry) => ({ ...entry, ...find(entry.id) }))
     };
   }
 

@@ -1,6 +1,10 @@
 # OG Share Website (`/web`)
 
-Static site with no build step: the download page (`index.html`) and the browser version of OG Share (`connect.html`, `online/`).
+Static site with no build step: the download page (`index.html`) and the browser version of OG Share (`connect.html`, `online/`). It offers **unofficial, third-party, direct-install builds** of **OG Share (OSP v1.0.0)**.
+
+## Distribution Model
+- Served directly from GitHub Releases with SHA-256 checksums (no app stores required).
+- Includes direct sideload instructions for Android (`.apk`), Windows (`.exe`), macOS (`.dmg`/`.zip`), Linux (`.AppImage`/`.deb`), and iPhone/iPad (unsigned `.ipa` via AltStore, SideStore, or Sideloadly).
 
 ## Hosting
 - Vercel hosts these static files **only**. Signaling and the encrypted relay run in `backend/` on a separate host.

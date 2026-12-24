@@ -267,7 +267,7 @@ fun SecuritySection(
             Spacer(modifier = Modifier.height(6.dp))
             SecurityRow(
                 label = "Transport Policy",
-                status = "${OspTlsConfig.REQUIRED_PROTOCOL} ONLY (SOCKETS M6)",
+                status = "${OspTlsConfig.REQUIRED_PROTOCOL} ONLY",
                 tone = StatusTone.INFO
             )
             Spacer(modifier = Modifier.height(6.dp))

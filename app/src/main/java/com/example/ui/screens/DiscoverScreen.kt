@@ -396,7 +396,7 @@ fun DiscoverScreen(
                 item { StatusBadge("QR INVITE · ACTIVE", StatusTone.SUCCESS) }
                 item { StatusBadge("MANUAL IP · ACTIVE", StatusTone.INFO) }
                 item { StatusBadge("BLE · HARDWARE PENDING", StatusTone.WARNING) }
-                item { StatusBadge("WIFI DIRECT · M6", StatusTone.NEUTRAL) }
+                item { StatusBadge("WIFI DIRECT", StatusTone.NEUTRAL) }
             }
         }
 

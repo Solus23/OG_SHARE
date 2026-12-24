@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OG Share Desktop Companion</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">OSP v1.0.0 · TLS 1.3 LAN</div>
+        <h1 id="deviceTitle">OG Share Desktop</h1>
+      </div>
+      <div id="platformBadge" class="badge">READY</div>
+    </header>
+
+    <section class="grid">
+      <div class="card">
+        <h2>Receiver Status</h2>
+        <div class="kv"><span>LAN Addresses</span><strong id="lanAddrs">—</strong></div>
+        <div class="kv"><span>Port</span><strong id="lanPort">—</strong></div>
+        <div class="kv"><span>EC P-256 Fingerprint</span><strong id="fingerprint">—</strong></div>
+        <div class="kv"><span>Received Folder</span><strong id="outputDir">—</strong></div>
+      </div>
+
+      <div class="card">
+        <h2>EdgeDrop Auto-Detect</h2>
+        <p class="muted">Drag anywhere on the pad toward an edge, dock, or workspace. Pull inward from an edge for PC → Phone.</p>
+        <div id="edgePad" class="edge-pad" aria-label="EdgeDrop Auto-Detect Drag Pad">
+          <div class="edge-label top">TOP</div>
+          <div class="edge-label bottom">DOCK / BOTTOM</div>
+          <div class="edge-label left">L</div>
+          <div class="edge-label right">R</div>
+          <div id="edgeDot" class="edge-dot"></div>
+        </div>
+        <div id="edgeResult" class="result-box">Drag on the pad to auto-detect zone, method, and direction.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Incoming Transfer Offers</h2>
+      <div id="offersList" class="list muted">No pending offers.</div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h2>Send Local File (LAN TLS 1.3)</h2>
+        <form id="sendForm" class="form">
+          <label>Peer IP Address <input id="peerHost" type="text" placeholder="192.168.1.42" required /></label>
+          <label>Port <input id="peerPort" type="number" value="47821" min="1" max="65535" required /></label>
+          <label>Local File Path <input id="localFilePath" type="text" placeholder="/path/to/file.zip" required /></label>
+          <button type="submit" class="btn primary">Send via TLS 1.3</button>
+          <div id="sendStatus" class="muted"></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Online Relay (Arena.ai)</h2>
+        <p class="muted">Offline-first build. No online server connected — ready for Arena.ai signaling and E2EE relay integration.</p>
+        <div class="badge warning">NO SERVER CONNECTED</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Received Files (HyperVerify SHA-256)</h2>
+      <div id="receivedList" class="list muted">No files received yet.</div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

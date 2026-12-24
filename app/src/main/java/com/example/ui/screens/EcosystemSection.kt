@@ -66,7 +66,7 @@ fun EcosystemSection(
     ) {
         OgSectionHeader(
             title = "Advanced Ecosystem",
-            badge = "M12 CORE",
+            badge = "CORE",
             badgeTone = StatusTone.INFO
         )
 

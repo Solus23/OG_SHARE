@@ -137,6 +137,8 @@ fun OgShareApp(
             dismissInvite = viewModel::dismissOnlineInvite
         )
     }
+    val receivedFiles by viewModel.receivedFiles.collectAsStateWithLifecycle()
+    val isTransferActive by viewModel.isTransferActive.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentActivity = LocalContext.current as? android.app.Activity
@@ -295,8 +297,11 @@ fun OgShareApp(
                                     prefs = prefs,
                                     telemetry = telemetry,
                                     manifests = manifests,
+                                    receivedFiles = receivedFiles,
+                                    isTransferActive = isTransferActive,
                                     isPlanning = isPlanning,
                                     onPlanFile = viewModel::planAndVerifyUri,
+                                    onCancelTransfer = viewModel::cancelActiveTransfer,
                                     onDeleteManifest = viewModel::deleteManifest,
                                     onCopyText = { viewModel.postBanner("OSP JSON manifest copied") }
                                 )
