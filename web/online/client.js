@@ -19,9 +19,10 @@ export function parseInvite(text) {
 
 /** A session as this device sees it. Emits 'change', 'peer', 'closed' and re-emits transfer events with the peer. */
 class Session extends Emitter {
-  constructor(client, id, inviteSecret) {
+  constructor(client, id, inviteSecret, { invite, confirmed = [] } = {}) {
     super();
-    Object.assign(this, { client, id, inviteSecret });
+    Object.assign(this, { client, id, inviteSecret, invite });
+    this.confirmed = new Set(confirmed);
     this.peers = new Map();
     this.pending = [];
     this.closedReason = null;
@@ -30,10 +31,16 @@ class Session extends Emitter {
   update({ kind, role, hostDeviceId, peers, pending, expiresAtMs, ...invite }) {
     Object.assign(this, { kind, role, hostDeviceId, expiresAtMs, pending: pending ?? [] });
     if (invite.numericCode) this.invite = { ...invite, secret: this.inviteSecret };
+    else if (this.invite) this.invite.inviteExpiresAtMs = invite.inviteExpiresAtMs;
     const present = new Set(peers.map((p) => p.deviceId));
     for (const id of this.peers.keys()) if (!present.has(id)) this.dropPeer(id);
     for (const peer of peers) this.addPeer(peer);
     this.emit('change', this);
+  }
+
+  /** What a reloaded page needs to return with restore(). Contains the invitation secret, so keep it on this device. */
+  saved() {
+    return { id: this.id, secret: this.inviteSecret, invite: this.invite, confirmed: [...this.confirmed] };
   }
 
   get isManager() {
@@ -51,7 +58,7 @@ class Session extends Emitter {
       signal: client.signal, identity: client.identity, sessionId: this.id, peerId: info.deviceId,
       inviteSecret: this.inviteSecret, platform: client.platform, options: client.options, peerTransports: info.transports,
     });
-    const peer = { id: info.deviceId, name: info.displayName, platform: info.platform, role: info.role, link, confirmed: client.trusted.has(info.deviceId) };
+    const peer = { id: info.deviceId, name: info.displayName, platform: info.platform, role: info.role, link, confirmed: client.trusted.has(info.deviceId) || this.confirmed.has(info.deviceId) };
     Object.defineProperty(peer, 'verified', { get: () => peer.confirmed || link.inviteVerified });
     peer.transfers = new TransferManager({
       link,
@@ -81,6 +88,7 @@ class Session extends Emitter {
   /** The user compared the security code on both screens. */
   confirm(peer) {
     peer.confirmed = true;
+    this.confirmed.add(peer.id);
     this.emit('peer', peer);
   }
 
@@ -162,6 +170,7 @@ export class OnlineClient extends Emitter {
     client.api = new Api(baseUrl);
     client.sessions = new Map();
     client.waiting = new Map();
+    client.expected = new Set(); // Sessions being joined or restored: messages may arrive before they are open.
     client.signal = new Signal({
       api: client.api, identity: client.identity, WebSocket: platform.WebSocket,
       device: { ...device, capabilities: ['ONLINE_V1', ...client.transports] },
@@ -199,13 +208,39 @@ export class OnlineClient extends Emitter {
     }
   }
 
-  open(id, payload, inviteSecret) {
+  /** Returns to a session after the page was reloaded. */
+  async restore(saved) {
+    this.expected.add(saved.id);
+    try {
+      const reply = await this.signal.request('RESUME_SESSION', saved.id);
+      return this.open(saved.id, reply.payload, saved.secret, saved);
+    } finally {
+      this.expected.delete(saved.id);
+    }
+  }
+
+  /** This device is still a member of a session it lost, for example with a closed tab. Tells the others instead of leaving them waiting. */
+  async abandon(id) {
+    if (this.expected.has(id)) return;
+    this.expected.add(id);
+    try {
+      const { payload } = await this.signal.request('RESUME_SESSION', id);
+      // Leaving as the host would end a room that others are still using.
+      if (payload.kind === 'pair' || payload.role !== 'HOST') await this.signal.request('LEAVE_SESSION', id);
+    } catch {
+      // Already over.
+    } finally {
+      this.expected.delete(id);
+    }
+  }
+
+  open(id, payload, inviteSecret, restored) {
     const known = this.sessions.get(id);
     if (known) {
       known.update(payload);
       return known;
     }
-    const session = new Session(this, id, inviteSecret);
+    const session = new Session(this, id, inviteSecret, restored);
     this.sessions.set(id, session);
     session.update(payload);
     this.emit('session', session);
@@ -222,7 +257,12 @@ export class OnlineClient extends Emitter {
   /** Joins by link, by code, or by accepting a contact's invitation. Resolves once the host has let us in. */
   async join({ sessionId = '-', token, secret, code }, { onPending, signal } = {}) {
     const attempt = () => this.signal.request('JOIN_SESSION', sessionId, { ...this.participant, code }, token ? { oneTimeToken: token } : {});
-    const reply = await attempt();
+    this.expected.add(sessionId);
+    const reply = await attempt().finally(() => this.expected.delete(sessionId));
+    if (signal?.aborted) {
+      if (reply.type === 'SESSION_READY') this.abandon(reply.sessionId);
+      throw signal.reason;
+    }
     if (reply.type === 'SESSION_READY') return this.open(reply.sessionId, reply.payload, secret);
     onPending?.();
     return new Promise((resolve, reject) => {
@@ -235,7 +275,7 @@ export class OnlineClient extends Emitter {
         fail,
         retry: () => attempt().then((again) => { if (again.type === 'SESSION_READY') ready(again.payload); }, (error) => finish(reject, error)),
       });
-      signal?.addEventListener('abort', () => finish(reject, new Error('Cancelled')), { once: true });
+      signal?.addEventListener('abort', () => finish(reject, signal.reason), { once: true });
     });
   }
 
@@ -248,7 +288,9 @@ export class OnlineClient extends Emitter {
     }
     if (type === 'SESSION_INVITE') return this.emit('invite', { sessionId, ...payload });
     if (type === 'PRESENCE') return this.emit('presence', payload);
-    this.sessions.get(sessionId)?.handle(message);
+    const session = this.sessions.get(sessionId);
+    if (session) return session.handle(message);
+    if (type === 'SESSION_READY' || type === 'ICE_HINT') this.abandon(sessionId);
   }
 
   // Contacts are remembered as verified identities, so later sessions need no code comparison.

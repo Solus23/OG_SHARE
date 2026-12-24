@@ -73,6 +73,7 @@ private const val SEND_WINDOW = 12 // Stays below OkHttp's 16 MiB per-socket que
 private const val RECEIVE_LIMIT = 32
 private const val FILES_PER_MESSAGE = 100
 private const val MAX_FILES = 2000
+private const val REOFFER_MS = 10_000L
 
 private fun blocksIn(size: Long): Int = ((size + BLOCK - 1) / BLOCK).toInt()
 
@@ -200,6 +201,7 @@ internal class OnlineTransfers(
     private var sleepers = ArrayList<CompletableDeferred<Unit>>()
     private var activeLanes = 1
     private var adaptJob: Job? = null
+    private var reofferJob: Job? = null
     private var turn = 0
     private var grant: Grant? = null
     private val requests = HashMap<String, CompletableDeferred<Any>>()
@@ -232,11 +234,19 @@ internal class OnlineTransfers(
 
     fun linkChanged(state: OnlineLinkState) {
         unacked.clear()
+        reofferJob?.cancel()
         if (state == OnlineLinkState.CONNECTED) {
             activeLanes = 1
+            // The peer may have missed how a transfer ended. It ignores this for transfers it knows are over.
+            transfers.values.filter { it.sending && it.status in setOf(OnlineTransferStatus.CANCELLED, OnlineTransferStatus.FAILED) }.forEach(::postCancel)
             val (outgoing, incoming) = unfinished().partition { it.sending }
             incoming.forEach { it.ref = null } // Valid again once the peer re-offers it on this link.
             if (outgoing.isNotEmpty()) scope.launch { outgoing.forEach { if (!it.status.finished) sendOffer(it) } }
+            reofferJob = scope.launch {
+                delay(REOFFER_MS)
+                unfinished().filter { !it.sending && it.ref == null }
+                    .forEach { finish(it, OnlineTransferStatus.FAILED, "The other device no longer has these files open") }
+            }
             return
         }
         for (t in unfinished()) {
@@ -579,8 +589,12 @@ internal class OnlineTransfers(
 
     private fun cancel(t: Transfer, status: OnlineTransferStatus, error: String? = null) {
         if (t.status.finished) return
-        post(mapOf("t" to "cancel", "id" to t.id, "failed" to (status == OnlineTransferStatus.FAILED), "reason" to error))
         finish(t, status, error)
+        postCancel(t)
+    }
+
+    private fun postCancel(t: Transfer) {
+        post(mapOf("t" to "cancel", "id" to t.id, "failed" to (t.status == OnlineTransferStatus.FAILED), "reason" to t.error))
     }
 
     private fun finish(t: Transfer, status: OnlineTransferStatus, error: String? = null) {
@@ -659,12 +673,13 @@ internal class OnlineTransfers(
             if (known.sending) return
             if (known.status == OnlineTransferStatus.COMPLETED) return sendAccept(known) // The final confirmation was lost.
             if (known.status.finished) {
-                tell(mapOf("t" to "cancel", "id" to id))
+                postCancel(known)
                 return
             }
             known.ref = message.long("ref")
+            if (!known.known) known.files.clear() // The connection dropped inside the list, which now starts over.
             if (message["paused"] == true) known.pausedBy += PEER else known.pausedBy -= PEER
-            if (ME in known.pausedBy) tell(mapOf("t" to "pause", "id" to id))
+            tell(mapOf("t" to if (ME in known.pausedBy) "pause" else "resume", "id" to id)) // Either may have been missed.
             return if (known.approved) sendAccept(known) else setStatus(known, OnlineTransferStatus.OFFERED)
         }
         val count = message.int("count")
@@ -746,7 +761,7 @@ internal class OnlineTransfers(
                 )
             )
             else -> {
-                val active = activeGrant()?.takeIf { trusted() }
+                val active = activeGrant()?.takeIf { trusted() && maySend() }
                 val wanted = (message["files"] as? List<*>).orEmpty().map { active?.files?.get(it) }
                 when {
                     active == null || (type == "fetch" && (wanted.isEmpty() || null in wanted)) -> tell(mapOf("t" to "denied", "rid" to rid))

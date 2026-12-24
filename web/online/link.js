@@ -123,7 +123,7 @@ export class PeerLink extends Emitter {
     if (!attempt || message.a !== attempt.id) return; // Left over from an earlier attempt.
     if (message.t === 's') {
       const inner = JSON.parse(decoder.decode(await attempt.signal.open(fromBase64(message.d))));
-      if (this.attempt === attempt) await this.handleNegotiation(attempt, inner);
+      if (this.attempt === attempt) await this.orRelay(attempt, () => this.handleNegotiation(attempt, inner));
       return;
     }
     const reply = await attempt.handshake.receive(message);
@@ -151,12 +151,25 @@ export class PeerLink extends Emitter {
   }
 
   async choosePath(attempt) {
-    if (!this.canTryDirect) {
-      if (this.initiator) await this.requestRelay(attempt);
-      else this.expect(RELAY_TIMEOUT_MS, 'No route to the other device');
-      return;
+    if (this.canTryDirect) {
+      this.expect(DIRECT_TIMEOUT_MS + RELAY_TIMEOUT_MS, 'No route to the other device');
+      await this.orRelay(attempt, () => this.connectDirectly(attempt));
+    } else if (this.initiator) await this.requestRelay(attempt);
+    else this.expect(RELAY_TIMEOUT_MS, 'No route to the other device');
+  }
+
+  /** WebRTC can also fail with an exception, for example when an extension blocks it. The relay does not need it. */
+  async orRelay(attempt, step) {
+    try {
+      await step();
+    } catch {
+      if (this.attempt !== attempt || attempt.relaySockets) return;
+      this.dropDirect(attempt);
+      if (this.initiator) await this.requestRelay(attempt); // Otherwise the other side asks for it once its own attempt times out.
     }
-    this.expect(DIRECT_TIMEOUT_MS + RELAY_TIMEOUT_MS, 'No route to the other device');
+  }
+
+  async connectDirectly(attempt) {
     const pc = new this.platform.RTCPeerConnection({ iceServers: this.signal.welcome.iceServers });
     attempt.pc = pc;
     pc.onicecandidate = ({ candidate }) => {
@@ -239,7 +252,6 @@ export class PeerLink extends Emitter {
   receiveTicket(payload) {
     this.inbox = this.inbox.then(() => this.openRelay(payload)).catch((error) => this.lost(error));
   }
-
 
   async openRelay({ ticket }) {
     const attempt = this.attempt;

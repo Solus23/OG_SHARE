@@ -26,7 +26,15 @@ export async function openStore() {
   };
 }
 
-async function uniqueHandle(directory, name) {
+let naming = Promise.resolve();
+/** One at a time: two files with the same name must not both find it free. */
+function uniqueHandle(directory, name) {
+  const handle = naming.then(() => freeHandle(directory, name));
+  naming = handle.catch(() => {});
+  return handle;
+}
+
+async function freeHandle(directory, name) {
   const dot = name.lastIndexOf('.');
   const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
   for (let i = 0; ; i++) {

@@ -12,12 +12,14 @@
 | Encrypted relay | Tested | Tested | Tested |
 | Direct connection (WebRTC) | **Implemented, not tested** | Tested on one machine | Tested |
 | Pause, resume, cancel, recovery after a dropped connection | Tested | Tested | Not involved |
+| Return to the session after the page is reloaded | Not available after an app restart | Tested | Tested |
+| Drag and drop of files and folders, several files saved at once | Not applicable | Tested | Not involved |
 | Measured speed, progress and time left | Implemented | Tested | Not involved |
-| Share Rooms, up to 16 devices | Implemented | Library tested, page not | Tested |
-| Saved devices and direct invitations | Implemented | Library tested, page not | Tested |
-| Remote file access | Tested | Library tested, page not | Not involved |
+| Share Rooms, up to 16 devices | Implemented | Tested with 3 | Tested |
+| Saved devices and direct invitations | Implemented | Tested | Tested |
+| Remote file access | Tested | Tested | Not involved |
 | Background transfer and notifications | Implemented, not tested | Tab must stay open | Not involved |
-| Transfer history | Implemented | Library tested, page not | Tested |
+| Transfer history | Implemented | Tested | Tested |
 
 Android tests run the app's protocol code on the JVM against the browser library and a real server. They do not use the phone's network stack, Keystore or WebRTC library.
 
@@ -28,7 +30,9 @@ Android tests run the app's protocol code on the JVM against the browser library
 | Android to browser over relay, both directions, with interruption | Tested on the JVM |
 | Android to Android | Protocol tested on the JVM over relay; no devices |
 | Chrome to Chrome, direct and over relay | Tested |
-| Firefox, Safari, Edge | Not tested |
+| Firefox to Firefox | Page tested in CI, except drag and drop |
+| Safari | Page tested in CI with WebKit on Linux, Safari's engine, except drag and drop. Not tested on a Mac or iPhone |
+| Different browsers with each other, Edge | Not tested |
 | Android to iOS, Windows, macOS or Linux app | **Blocked online**: those apps share only on the local network. For online sharing, open the browser version on those devices |
 | Home, mobile and office networks | Not tested; needs a deployed server |
 | Large files | 100 MB in Chrome. Larger files not tested |
@@ -43,6 +47,10 @@ On one two-core machine, 104.9 MB between two Chrome windows averaged 13.8 MB/s 
 
 - The online feature is separate from the offline engine. A transfer cannot move from Wi-Fi to online halfway.
 - Browsers keep received files in browser storage until they are saved, so free space there limits file size. Closing the tab stops the transfer.
+- After a reload the page returns to its session, but files it was sending must be chosen again and unsaved received files are gone. The browser warns first.
+- "Save to folder" appears only in Chrome and Edge. Browsers without writable private storage, such as older Safari versions, keep received files in memory, at most 512 MB at a time.
+- The page has no QR scanner of its own. Scan the code with the phone's camera app.
+- A device can use the online page in one tab at a time. The newest tab takes over.
 - Android 15 and newer limit background data transfer to six hours a day.
 - On Android 13 and newer, notifications appear only after they are allowed in **Settings > Access Center**.
 - The free server relays at most 5 GB a day in total, for 6 pairs of devices at once. Direct transfers have no such limit.

@@ -140,3 +140,17 @@ export function openRelay(server: Booted, ticket: string, lane = 0): Promise<{ s
     resolve({ socket, frames, opened, closed });
   }));
 }
+
+/** Waits until `check` returns something, and returns it. */
+export function until<T>(check: () => T | undefined | false | null, what: string, timeoutMs = 20_000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const poll = () => {
+      const value = check();
+      if (value) return resolve(value);
+      if (Date.now() - started > timeoutMs) return reject(new Error(`Timed out waiting for ${what}`));
+      setTimeout(poll, 5);
+    };
+    poll();
+  });
+}

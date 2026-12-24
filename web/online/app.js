@@ -14,7 +14,14 @@ let client;
 let store;
 let session = null;
 let arrivingInvite = null;
+let remembered = null; // The session this tab was in before a reload.
+let joining = null;
 let paint = new Map();
+let paintInvite = null;
+const received = new Set(); // Outlives the session, so files can be saved after the other device has left.
+const UNREACHABLE = 'Cannot reach the OG Share server. Retrying.';
+const BAD_LINK = 'This invitation link is incomplete. Ask for it again, or enter the code instead.';
+const MAX_DROPPED = 2000;
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -29,9 +36,9 @@ function el(tag, props = {}, ...children) {
 
 const button = (label, onclick, style = 'btn-secondary', props = {}) => el('button', { type: 'button', class: `btn btn-small ${style}`, onclick: guard(onclick), ...props }, label);
 
-function notice(text) {
+function notice(text, ...extra) {
   $('notice').hidden = !text;
-  $('notice').textContent = text ?? '';
+  $('notice').replaceChildren(...(text ? [text, ' ', ...extra] : []));
 }
 
 /** Runs a UI action and shows its failure instead of losing it. */
@@ -73,13 +80,40 @@ function notify(text) {
   if (document.hidden && globalThis.Notification?.permission === 'granted') new Notification('OG Share', { body: text });
 }
 
+/** Per tab, and gone when it closes: the invitation secret must not stay on a shared computer. */
+const memory = {
+  read() {
+    try {
+      return JSON.parse(sessionStorage.getItem('session'));
+    } catch {
+      return null;
+    }
+  },
+  write(value) {
+    try {
+      if (value) sessionStorage.setItem('session', JSON.stringify(value));
+      else sessionStorage.removeItem('session');
+    } catch {
+      // Only reloading the page is affected.
+    }
+  },
+};
+
 function save(file) {
+  file.saved = true;
   const url = URL.createObjectURL(file.result);
   const link = el('a', { href: url, download: file.name });
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function saveAll(files) {
+  for (const file of files) {
+    save(file);
+    await new Promise((resolve) => setTimeout(resolve, 200)); // Browsers drop downloads that start at the same moment.
+  }
 }
 
 // Session view
@@ -93,6 +127,7 @@ function link(peer) {
 }
 
 function inviteView() {
+  paintInvite = null;
   const { invite } = session;
   const open = session.isManager && invite?.numericCode && !(session.kind === 'pair' && session.peers.size > 0) && invite.inviteExpiresAtMs > Date.now();
   if (!open) return null;
@@ -112,18 +147,29 @@ function inviteView() {
   shape.setAttribute('d', path);
   svg.append(shape);
   const code = `${invite.numericCode.slice(0, 4)} ${invite.numericCode.slice(4)}`;
-  const minutes = Math.max(1, Math.round((invite.inviteExpiresAtMs - Date.now()) / 60_000));
+  const expiry = el('p', { class: 'muted' });
+  paintInvite = () => {
+    const left = invite.inviteExpiresAtMs - Date.now();
+    if (left <= 0) return render();
+    expiry.textContent = `Expires in ${Math.max(1, Math.round(left / 60_000))} min. Anyone with the link can connect, so send it only to the person you mean.`;
+  };
+  paintInvite();
   return el('div', { class: 'recommended-panel invite' }, svg, el('div', {},
     el('span', { class: 'muted' }, 'Scan the QR code, open the link, or enter this code on the other device'),
     el('strong', { class: 'big-code', id: 'invite-code' }, code),
     el('div', { class: 'actions' },
       button('Copy link', async (event) => {
         const control = event.currentTarget;
-        await navigator.clipboard.writeText(url);
+        try {
+          await navigator.clipboard.writeText(url);
+        } catch {
+          prompt('Copy this link:', url); // The browser refused access to the clipboard.
+          return;
+        }
         control.textContent = 'Link copied';
       }, 'btn-primary', { id: 'copy-link', 'data-link': url }),
       navigator.share ? button('Share link', () => navigator.share({ title: 'OG Share invitation', url })) : null),
-    el('p', { class: 'muted' }, `Expires in ${minutes} min. Anyone with the link can connect, so send it only to the person you mean.`)));
+    expiry));
 }
 
 function requestView(peer) {
@@ -193,15 +239,55 @@ function transferView(peer, t) {
     else if (t.status === 'active') actions.push(button('Pause', () => transfers.pause(t)));
     actions.push(button('Cancel', () => transfers.cancel(t)));
   }
-  if (t.direction === 'receive' && t.status === 'completed') {
-    const saved = t.files.filter((file) => file.result);
-    if (saved.length === 1) actions.push(button('Save', () => save(saved[0]), 'btn-primary'));
-    else if (saved.length) {
-      return el('li', {}, el('div', { class: 'grow' }, el('strong', {}, title), status),
-        el('ul', { class: 'rows grow' }, saved.map((file) => el('li', {}, el('span', { class: 'grow' }, file.name), button('Save', () => save(file))))));
+  const files = t.direction === 'receive' && t.status === 'completed' ? t.files.filter((file) => file.result) : [];
+  if (files.length) return receivedView(t, title, status);
+  return el('li', { 'data-transfer': t.id }, el('div', { class: 'grow' }, el('strong', {}, title), status, bar), actions);
+}
+
+function receivedView(t, title, status, ...extra) {
+  const files = t.files.filter((file) => file.result);
+  const one = files.length === 1;
+  return el('li', { 'data-transfer': t.id }, el('div', { class: 'grow' }, el('strong', {}, title), status),
+    one ? button('Save', () => save(files[0]), 'btn-primary') : button('Save all', () => saveAll(files), 'btn-primary'), extra,
+    one ? null : el('ul', { class: 'rows files' }, files.map((file) => el('li', {}, el('span', { class: 'grow' }, file.name), button('Save', () => save(file))))));
+}
+
+/** Files from devices that are no longer on screen. */
+function keptView() {
+  const shown = session ? [...session.peers.values()].map((peer) => peer.transfers.transfers) : [];
+  const kept = [...received].filter((t) => !shown.some((transfers) => transfers.has(t.id)));
+  $('received').hidden = kept.length === 0;
+  $('received').replaceChildren(...(kept.length === 0 ? [] : [
+    el('h2', {}, 'Received files'),
+    el('p', { class: 'muted' }, 'Save them before you close this page.'),
+    el('ul', { class: 'rows' }, kept.reverse().map((t) => receivedView(t, t.files.length === 1 ? t.files[0].name : `${t.files.length} files`,
+      el('p', { class: 'muted' }, size(t.bytes)),
+      button('Remove', () => {
+        received.delete(t);
+        for (const file of t.files) file.sink?.then((sink) => sink.abort()).catch(() => {});
+        render();
+      })))),
+  ]));
+}
+
+/** Files of a drop, including those inside folders. Must start before the drop event ends. */
+async function droppedFiles(transfer) {
+  const entries = [...transfer.items].map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.some((entry) => entry.isDirectory)) return [...transfer.files];
+  const files = [];
+  const walk = async (entry) => {
+    if (files.length > MAX_DROPPED) return; // Sending reports the limit.
+    if (entry.isFile) return void files.push(await new Promise((resolve, reject) => entry.file(resolve, reject)));
+    const reader = entry.createReader();
+    for (;;) { // Browsers list a folder in portions.
+      const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (batch.length === 0) return;
+      for (const inner of batch) await walk(inner);
     }
-  }
-  return el('li', {}, el('div', { class: 'grow' }, el('strong', {}, title), status, bar), actions);
+  };
+  for (const entry of entries) await walk(entry);
+  if (files.length === 0) throw new Error('That folder has no files');
+  return files;
 }
 
 function pickFiles() {
@@ -214,16 +300,19 @@ function pickFiles() {
 }
 
 async function browse(peer) {
-  const catalog = await peer.transfers.browse();
-  peer.catalog = catalog;
-  render();
+  peer.catalog = null;
+  try {
+    peer.catalog = await peer.transfers.browse();
+  } finally {
+    render();
+  }
 }
 
 function toolsView(peer) {
   const { transfers } = peer;
   const shared = transfers.shared && transfers.shared.expiresAtMs > Date.now() ? transfers.shared : null;
   return el('div', { class: 'peer-tools' },
-    shared
+    session.role === 'VIEWER' ? null : shared
       ? button(`Stop sharing ${shared.files.size} file${shared.files.size === 1 ? '' : 's'}`, () => { transfers.unshare(); render(); })
       : button('Let this device browse files', async () => {
         const files = await pickFiles();
@@ -253,7 +342,7 @@ function peerView(peer) {
   const [text, tone] = link(peer);
   const connected = peer.link.state === 'connected';
   const send = guard(async (event) => {
-    const files = event.type === 'drop' ? [...event.dataTransfer.files] : await pickFiles();
+    const files = event.type === 'drop' ? await droppedFiles(event.dataTransfer) : await pickFiles();
     if (files.length) peer.transfers.send(files);
   });
   const drop = el('div', {
@@ -272,6 +361,18 @@ function peerView(peer) {
     transfers.length ? el('ul', { class: 'rows' }, transfers.map((t) => transferView(peer, t))) : null);
 }
 
+/** Rebuilding the view must not throw keyboard and screen reader users back to the top of the page. */
+function keepFocus(rebuild) {
+  const { activeElement } = document;
+  const place = (node) => [node.closest('[data-peer]')?.dataset.peer, node.closest('[data-transfer]')?.dataset.transfer].join();
+  const before = $('session').contains(activeElement) && activeElement.tagName === 'BUTTON' ? { place: place(activeElement), label: activeElement.textContent } : null;
+  rebuild();
+  if (!before) return;
+  const near = [...$('session').querySelectorAll('button')].filter((node) => place(node) === before.place);
+  // "Pause" turns into "Resume", so fall back to the first button of the same row.
+  (near.find((node) => node.textContent === before.label) ?? (before.place === ',' ? null : near[0]))?.focus();
+}
+
 let scheduled = false;
 function render() {
   if (scheduled) return;
@@ -279,12 +380,14 @@ function render() {
   // A microtask batch, not an animation frame: background tabs must keep updating too.
   queueMicrotask(() => {
     scheduled = false;
-    $('home').hidden = session !== null;
+    $('home').hidden = session !== null || remembered !== null;
     $('session').hidden = session === null;
+    keptView();
     if (!session) return;
+    memory.write(session.saved());
     paint = new Map();
     const peers = [...session.peers.values()];
-    $('session').replaceChildren(
+    keepFocus(() => $('session').replaceChildren(
       el('div', { class: 'session-head' },
         el('h1', {}, session.kind === 'room' ? `Room with ${peers.length + 1} device${peers.length ? 's' : ''}` : peers.length ? 'Connected session' : 'Invite a device'),
         el('div', { class: 'actions' },
@@ -292,11 +395,15 @@ function render() {
           button(session.role === 'HOST' ? 'End session' : 'Leave', () => session.leave()))),
       ...[inviteView(), session.pending.length ? el('ul', { class: 'rows', 'aria-label': 'Join requests' }, session.pending.map(requestView)) : null].filter(Boolean),
       ...peers.map(peerView),
-    );
+    ));
   });
 }
 
-setInterval(() => { for (const [t, update] of paint) if (!t.finished) update(); }, 500);
+setInterval(() => {
+  if (!session) return;
+  for (const [t, update] of paint) if (!t.finished) update();
+  paintInvite?.();
+}, 500);
 
 let wakeLock = null;
 async function keepAwake() {
@@ -308,11 +415,16 @@ async function keepAwake() {
 }
 
 function enter(next) {
+  joining?.abort();
   session = next;
   history.replaceState(null, '', location.pathname); // The invitation secret must not linger in the address bar.
   next.on('change', render);
   next.on('peer', render);
-  next.on('transferChange', () => { render(); keepAwake(); });
+  next.on('transferChange', ({ transfer }) => {
+    if (transfer.direction === 'receive' && transfer.status === 'completed' && transfer.files.some((file) => file.result)) received.add(transfer);
+    render();
+    keepAwake();
+  });
   next.on('transfer', ({ peer, transfer }) => {
     render();
     if (transfer.direction === 'receive') notify(`${peer.name} wants to send ${transfer.files.length === 1 ? transfer.files[0].name : `${transfer.files.length} files`}`);
@@ -320,6 +432,7 @@ function enter(next) {
   next.on('joinRequest', (peer) => notify(`${peer.displayName} wants to join`));
   next.on('closed', (reason) => {
     session = null;
+    memory.write(null);
     render();
     notice(CLOSED[reason] ?? 'The session ended.');
     refreshContacts();
@@ -328,8 +441,35 @@ function enter(next) {
 }
 
 async function join(invite) {
-  enter(await client.join(invite, { onPending: () => notice('Waiting for the other device to let you in.') }));
-  notice(null);
+  joining?.abort();
+  const stop = new AbortController();
+  joining = stop;
+  try {
+    const next = await client.join(invite, {
+      signal: stop.signal,
+      onPending: () => notice('Waiting for the other device to let you in.', button('Cancel', () => stop.abort())),
+    });
+    joining = null;
+    notice(null);
+    enter(next);
+  } finally {
+    if (joining === stop) joining = null;
+  }
+}
+
+/** After a reload. Files that were still being sent from this page are gone, but the devices reconnect. */
+async function comeBack(saved) {
+  try {
+    const next = await client.restore(saved);
+    remembered = null;
+    enter(next);
+  } catch (error) {
+    if (error.code === 'OFFLINE') return; // Tried again once the server is back.
+    remembered = null;
+    memory.write(null);
+    render();
+    notice('The session ended while this page was closed.');
+  }
 }
 
 async function refreshContacts() {
@@ -362,16 +502,33 @@ function serverState(state) {
   if (state === 'replaced') notice('OG Share is open in another tab. Reload this page to use it here.');
   for (const id of ['create-pair', 'create-room']) $(id).disabled = state !== 'online';
   if (state !== 'online') return;
+  if ($('notice').textContent.trim() === UNREACHABLE) notice(null);
   refreshContacts();
-  if (arrivingInvite && !session) {
+  if (session) return;
+  if (arrivingInvite) {
     const invite = arrivingInvite;
     arrivingInvite = null;
     guard(() => join(invite))();
+  } else if (remembered) comeBack(remembered);
+}
+
+/** Opens the invitation in the address bar, if there is one. */
+function readAddress() {
+  if (location.hash.length < 2) return;
+  const invite = parseInvite(location.hash);
+  if (invite && !session) {
+    remembered = null;
+    if (client.signal.state === 'online') return void guard(() => join(invite))();
+    arrivingInvite = invite;
+    return;
   }
+  history.replaceState(null, '', location.pathname);
+  notice(invite ? 'Leave this session before you open another invitation.' : BAD_LINK);
 }
 
 async function start() {
-  const { apiBase } = await fetch('./config.json', { cache: 'no-store' }).then((r) => r.json());
+  if (!globalThis.crypto?.subtle || !globalThis.indexedDB) throw new Error('This browser cannot encrypt files on this page. Open it over https in an up-to-date browser.');
+  const { apiBase } = await fetch('./config.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => { throw new Error('The page could not be loaded completely. Check your connection and reload.'); });
   if (apiBase === null) {
     $('server-state').textContent = 'Not available';
     return notice('Online sharing is not available on this site yet. The OG Share app works without it on the same Wi-Fi or by QR code.');
@@ -393,9 +550,7 @@ async function start() {
   client.on('invite', (invite) => {
     if (session) return;
     notify(`${invite.hostName} invites you to connect`);
-    notice(null);
-    $('notice').hidden = false;
-    $('notice').append(`${invite.hostName} invites you to connect. `, button('Join', () => join({ sessionId: invite.sessionId }), 'btn-primary'));
+    notice(`${invite.hostName} invites you to connect.`, button('Join', () => join({ sessionId: invite.sessionId }), 'btn-primary'));
   });
 
   $('create-pair').addEventListener('click', guard(async () => enter(await client.createSession({ kind: 'pair' }))));
@@ -407,18 +562,23 @@ async function start() {
   }));
   document.querySelector('.settings').addEventListener('toggle', showHistory);
   addEventListener('beforeunload', (event) => {
-    if (session && [...session.peers.values()].some((p) => p.transfers.active.length)) event.preventDefault();
+    const unsaved = [...received].some((t) => t.files.some((file) => file.result && !file.saved));
+    if (unsaved || (session && [...session.peers.values()].some((p) => p.transfers.active.length))) event.preventDefault();
   });
-  addEventListener('hashchange', () => { if (!session && parseInvite(location.hash)) guard(() => join(parseInvite(location.hash)))(); });
+  addEventListener('hashchange', readAddress);
+  document.addEventListener('visibilitychange', keepAwake); // The browser drops the lock when the page is hidden.
+  // A file dropped beside the target would otherwise replace this page and end the session.
+  for (const type of ['dragover', 'drop']) addEventListener(type, (event) => event.preventDefault());
 
   clearStaleFiles().catch(() => {});
+  remembered = memory.read();
+  readAddress();
   render();
-  arrivingInvite = parseInvite(location.hash);
   if (arrivingInvite && /android/i.test(navigator.userAgent)) {
     $('open-app-link').href = `ogshare://online${location.hash}`;
     $('open-app').hidden = false;
   }
-  await client.connect().catch(() => notice('Cannot reach the OG Share server. Retrying.'));
+  await client.connect().catch(() => notice(UNREACHABLE));
 }
 
 guard(start)();
