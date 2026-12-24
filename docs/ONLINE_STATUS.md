@@ -48,7 +48,7 @@ On one two-core machine, 104.9 MB between two Chrome windows averaged 13.8 MB/s 
 - The online feature is separate from the offline engine. A transfer cannot move from Wi-Fi to online halfway.
 - Browsers keep received files in browser storage until they are saved, so free space there limits file size. Closing the tab stops the transfer.
 - Reloading the page returns to the session but not to unfinished or unsaved files (section 4).
-- Received names longer than 180 characters or 200 bytes are shortened. The Android app and the browser keep the extension. The desktop, iPhone and iPad apps cut at 180 characters without keeping it.
+- Received names longer than 180 characters or 200 bytes are shortened. The Android app and the browser keep the extension, and the Android app adds a short code so that similar names stay different. The desktop, iPhone and iPad apps cut at 180 characters without keeping it.
 - "Save to folder" appears only in Chrome and Edge. Browsers without writable private storage, such as older Safari versions, keep received files in memory, at most 512 MB at a time.
 - The page has no QR scanner of its own. Scan the code with the phone's camera app.
 - A device can use the online page in one tab at a time. The newest tab takes over.

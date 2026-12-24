@@ -28,15 +28,17 @@ class OgProtocolAndEngineTest {
         fun bytes(name: String) = name.toByteArray().size
         val fits = "a".repeat(176) + ".pdf"
         assertEquals(fits, OspProtocol.sanitizeFileName(fits))
-        assertEquals(fits, OspProtocol.sanitizeFileName("a".repeat(250) + ".pdf"))
+        assertTrue(OspProtocol.sanitizeFileName("a".repeat(250) + ".pdf").matches(Regex("a{167}~[0-9a-f]{8}\\.pdf")))
         for (character in listOf("\u0939", "\u65e5", "\uD83D\uDE00")) { // Hindi, Japanese, emoji
             val name = OspProtocol.sanitizeFileName(character.repeat(100) + ".jpeg")
             assertTrue("${bytes(name)} bytes", bytes(name) in 190..200)
-            assertEquals(character.repeat((name.length - 5) / character.length) + ".jpeg", name)
+            assertTrue(name, name.matches(Regex("($character)+~[0-9a-f]{8}\\.jpeg")))
             assertEquals("a name is only shortened once", name, OspProtocol.sanitizeFileName(name))
         }
-        assertEquals("a".repeat(180), OspProtocol.sanitizeFileName("a".repeat(255)))
         assertEquals("not an extension", 180, OspProtocol.sanitizeFileName("a." + "b".repeat(250)).length)
+        // Names that differ only at the end must not become the same: the second file would replace the first.
+        val parts = (1..50).map { OspProtocol.sanitizeFileName("\u0939".repeat(74) + "$it.mp4") }
+        assertEquals(50, parts.toSet().size)
     }
 
     @Test
