@@ -30,6 +30,7 @@ Messages are the JSON `SignalingEnvelope` from `SignalingProtocol.kt` plus `payl
 Requests: `PING`, `CREATE_SESSION`, `JOIN_SESSION`, `APPROVAL_CONFIRM`, `RESUME_SESSION`, `LEAVE_SESSION`, `REMOVE_PEER`, `SET_ROLE`, `INVITE_DEVICE`, `ICE_HINT`, `REQUEST_RELAY`.
 
 - **Pair** sessions hold two devices and their invitation works once. **Rooms** hold up to 16, with the roles `HOST`, `CO_HOST`, `SENDER` and `VIEWER`. Viewers cannot send.
+- `RESUME_SESSION` returns a member to its session after a dropped connection or a reload. A device that gets messages for a session it no longer has resumes and leaves it, so the other side is not kept waiting.
 - An invitation lasts 60 to 3600 seconds, 600 by default. The host approves each device unless that was turned off.
 - `ICE_HINT.data` is opaque to the server, which stamps the real sender on it.
 
@@ -94,7 +95,7 @@ Lane 0 carries control messages: byte `0`, then JSON. Other lanes carry data: by
 | `ok`, `redo` | File verified, or fetch it again because the source changed |
 | `browse`, `catalog`, `fetch`, `denied` | Remote file access |
 
-Progress and speed come from acknowledged blocks only. After a reconnect the sender offers again and only missing blocks are sent. On the relay, a sender adds lanes while that measurably raises throughput.
+Progress and speed come from acknowledged blocks only. After a reconnect the sender offers again and only missing blocks are sent. Both sides also repeat what the other may have missed: the sender repeats `cancel` for transfers it ended, and the receiver answers an offer with `pause` or `resume`. A receiver that gets no new offer within 10 seconds marks the transfer as failed, because the other device no longer has the files. On the relay, a sender adds lanes while that measurably raises throughput.
 
 **Remote file access** is off until the user picks files and grants access to one verified device for 1 to 30 minutes. It is read-only, limited to those files and can be withdrawn at any time.
 

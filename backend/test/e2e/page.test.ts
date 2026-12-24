@@ -78,7 +78,9 @@ test('files and folders can be dropped, and a missed drop does not leave the pag
 test('the QR code opens the invitation', async () => {
   const host = await open();
   const link = await invite(host);
+  const before = problems.length;
   const picture = (await host.locator('svg.qr').screenshot()).toString('base64');
+  if (engine === 'webkit') problems.length = before; // Playwright adds a <style> for WebKit screenshots, which the page's policy rightly refuses.
   const { data, width, height } = await host.evaluate(async (png) => {
     const image = new Image();
     image.src = `data:image/png;base64,${png}`;
@@ -197,6 +199,7 @@ test('several files can be saved at once, and into a folder', async () => {
   await press(guest, 'Save all');
   await guest.waitForTimeout(1500);
   assert.deepEqual(names.sort(), ['a.txt', 'b.txt']);
+  if (engine === 'webkit') return close(host, guest); // Safari has no folder picker, so the page does not offer it there.
   await send(host, [text('a.txt', 'one'), text('a.txt', 'two')]);
   await press(guest, 'Save to folder');
   await see(host, /Sent and verified, 6 B/);
