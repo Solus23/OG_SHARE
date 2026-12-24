@@ -20,7 +20,7 @@ export class Releases {
   private cached: { at: number; releases: Release[] } | null = null;
   private pending: Promise<Release[]> | null = null;
 
-  constructor(config: Config, log: Logger, fetcher: typeof fetch = fetch) {
+  constructor(config: Config, log: Logger, fetcher: typeof fetch = (...request) => fetch(...request)) {
     this.config = config;
     this.log = log;
     this.fetcher = fetcher;

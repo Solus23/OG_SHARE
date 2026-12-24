@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import type { WebSocket } from 'ws';
 import type { Config } from './config.ts';
 import type { Database } from './db.ts';
 import { ApiError } from './errors.ts';
 import type { Logger } from './logger.ts';
 import type { Metrics } from './metrics.ts';
 import type { Session } from './sessions.ts';
+import type { PeerSocket } from './socket.ts';
 
 export const RELAY_MAX_LANES = 8;
 const TICKET_TTL_MS = 60_000;
@@ -17,7 +17,7 @@ export const RELAY_CLOSE = { peerClosed: 4410, quota: 4429, badTicket: 4401, rev
 type Side = 0 | 1;
 
 interface Lane {
-  sockets: [WebSocket | null, WebSocket | null];
+  sockets: [PeerSocket | null, PeerSocket | null];
   open: boolean;
 }
 
@@ -51,7 +51,7 @@ export class Relay {
   private readonly links = new Map<string, Link>();
   private readonly tickets = new Map<string, { link: Link; side: Side }>();
   private readonly usage = new Map<string, number>();
-  private readonly throttledUntil = new WeakMap<WebSocket, number>();
+  private readonly throttledUntil = new WeakMap<PeerSocket, number>();
 
   constructor(config: Config, db: Database, metrics: Metrics, log: Logger) {
     this.config = config;
@@ -106,7 +106,7 @@ export class Relay {
   }
 
   /** Attaches a connected socket after its first message presented a ticket. Returns false when refused. */
-  attach(socket: WebSocket, ticket: unknown, laneNumber: unknown): boolean {
+  attach(socket: PeerSocket, ticket: unknown, laneNumber: unknown): boolean {
     const grant = typeof ticket === 'string' ? this.tickets.get(ticket) : undefined;
     if (!grant || Date.now() - grant.link.createdAtMs > TICKET_TTL_MS) {
       socket.close(RELAY_CLOSE.badTicket, 'BAD_TICKET');
@@ -149,7 +149,7 @@ export class Relay {
     return true;
   }
 
-  private forward(link: Link, side: Side, from: WebSocket, to: WebSocket, data: Buffer): void {
+  private forward(link: Link, side: Side, from: PeerSocket, to: PeerSocket, data: Buffer): void {
     if (to.readyState !== 1) return;
     const sender = link.devices[side];
     link.session.relayBytes += data.length;
@@ -168,7 +168,7 @@ export class Relay {
     if (wait > 0) {
       this.throttledUntil.set(from, Date.now() + wait);
       from.pause();
-      setTimeout(maybeResume, wait + 1).unref();
+      setTimeout(maybeResume, wait + 1);
     } else if (to.bufferedAmount > HIGH_WATER) {
       from.pause();
     }
@@ -225,11 +225,15 @@ export class Relay {
     this.usage.clear();
   }
 
-  sweep(): void {
-    this.flushUsage();
-    this.db.run('DELETE FROM relay_usage WHERE day < ?', new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10));
+  expireTickets(): void {
     for (const link of [...this.links.values()]) {
       if (link.lanes.size === 0 && Date.now() - link.createdAtMs > TICKET_TTL_MS) this.destroy(link, RELAY_CLOSE.badTicket, 'TICKET_EXPIRED');
     }
+  }
+
+  sweep(): void {
+    this.flushUsage();
+    this.db.run('DELETE FROM relay_usage WHERE day < ?', new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10));
+    this.expireTickets();
   }
 }

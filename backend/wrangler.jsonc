@@ -1,0 +1,32 @@
+// Cloudflare Workers Free plan: website, API, signaling and relay on one address. See docs/DEPLOYMENT.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "og-share",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node site.mjs", "watch_dir": "../web" },
+  "assets": {
+    "directory": ".site",
+    // Everything else is a static file, which is free and not counted.
+    "run_worker_first": ["/v1/*", "/healthz", "/metrics"]
+  },
+  "durable_objects": { "bindings": [{ "name": "SERVER", "class_name": "OgShareServer" }] },
+  // Only the SQLite storage class is available on the Free plan.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OgShareServer"] }],
+  "observability": { "enabled": true },
+  "vars": {
+    "APP_ENV": "production",
+    "STUN_URLS": "stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302",
+    // Where the server runs: apac, weur, enam, ... Only read when it is first created.
+    "LOCATION": "apac",
+    // Pairs using the relay at once. A stalled receiver may hold 16 MB, and the server has 128 MB in total.
+    "RELAY_MAX_LINKS": "6",
+    "RELAY_SESSION_QUOTA_MB": "2048",
+    "RELAY_DAILY_QUOTA_MB": "5120",
+    "MAX_CONNECTIONS": "1000",
+    "MAX_CONNECTIONS_PER_IP": "50"
+  }
+}

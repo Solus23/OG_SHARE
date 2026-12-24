@@ -6,6 +6,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { boot, type Booted } from '../helpers.ts';
 
 const APK = 'https://github.com/Solus23/OG_SHARE/releases/download/v9.8.7/og-share-android-debug.apk';
+const EXE = APK.replace('og-share-android-debug.apk', 'og-share-windows-setup-1.0.0.exe');
 const SHOTS = process.env.SCREENSHOT_DIR;
 let server: Booted;
 let browser: Browser;
@@ -14,7 +15,7 @@ const problems: string[] = [];
 before(async () => {
   const release = {
     tag_name: 'v9.8.7', name: '', published_at: '2026-01-01', html_url: 'https://github.com/Solus23/OG_SHARE/releases/v9.8.7',
-    assets: [{ name: 'og-share-android-debug.apk', browser_download_url: APK, size: 5, digest: `sha256:${'a'.repeat(64)}`, state: 'uploaded' }],
+    assets: [APK, EXE].map((url) => ({ name: url.split('/').pop(), browser_download_url: url, size: 5, digest: `sha256:${'a'.repeat(64)}`, state: 'uploaded' })),
   };
   const github = (async () => Response.json([release])) as unknown as typeof fetch;
   server = await boot({ STATIC_DIR: new URL('../../../web', import.meta.url).pathname }, github);
@@ -78,7 +79,7 @@ test('two browsers share a file directly through an invitation link', async () =
   assert.equal(digest(await receive(guest)), digest(data));
   await host.getByText('Sent and verified').waitFor();
   await shot(host, 'sent');
-  assert.equal(server.metrics.get('relay_bytes_total'), 0);
+  assert.equal(await server.metric('relay_bytes_total'), 0);
   await Promise.all([host.context().close(), guest.context().close()]);
 });
 
@@ -114,7 +115,7 @@ test('the page fits a phone and the download centre still works', async () => {
   await page.locator('#editions-grid article').first().waitFor();
   assert.equal(await page.locator('#editions-grid article').count(), 8);
   await page.getByText('SERVER ONLINE').first().waitFor();
-  assert.equal(await page.locator('#editions-grid').getByRole('link', { name: 'Download from GitHub' }).getAttribute('href'), APK);
+  for (const href of [APK, EXE]) assert.equal(await page.locator(`#editions-grid a[href="${href}"]`).count(), 1);
   await shot(page, 'download');
   await page.locator('#editions-grid').getByRole('link', { name: 'Open Web Receiver' }).click();
   await page.locator('#create-pair:enabled').waitFor();

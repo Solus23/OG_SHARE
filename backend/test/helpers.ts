@@ -1,15 +1,26 @@
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import WebSocket from 'ws';
-import { loadConfig, type Config } from '../src/config.ts';
+import { loadConfig } from '../src/config.ts';
 import { authTranscript } from '../src/devices.ts';
 import { silentLogger } from '../src/logger.ts';
 import { startServer } from '../src/server.ts';
 
+/** TARGET=worker runs the same tests against the Cloudflare build in Cloudflare's own runtime. */
+export const onWorker = process.env.TARGET === 'worker';
+
 export async function boot(env: Record<string, string> = {}, fetcher?: typeof fetch) {
-  const config: Config = loadConfig({ APP_ENV: 'test', HOST: '127.0.0.1', PORT: '0', STUN_URLS: 'none', RATE_LIMIT_FACTOR: '100', ...env });
+  const settings = { APP_ENV: 'test', STUN_URLS: 'none', RATE_LIMIT_FACTOR: '100', ...env };
+  if (onWorker) return (await import('./worker-host.ts')).bootWorker(settings, fetcher);
+  const config = loadConfig({ HOST: '127.0.0.1', PORT: '0', ...settings });
   const server = await startServer(config, { log: silentLogger, fetcher });
-  return { ...server, config, host: `127.0.0.1:${server.port}`, http: `http://127.0.0.1:${server.port}`, ws: `ws://127.0.0.1:${server.port}` };
+  return {
+    ...addresses(`127.0.0.1:${server.port}`),
+    metric: async (name: string) => server.metrics.get(name),
+    close: () => server.close(),
+  };
 }
+
+export const addresses = (host: string) => ({ host, http: `http://${host}`, ws: `ws://${host}` });
 export type Booted = Awaited<ReturnType<typeof boot>>;
 
 export interface Identity {

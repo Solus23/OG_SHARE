@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
-import { Database } from '../src/db.ts';
+import { NodeDatabase } from '../src/db-node.ts';
 import { Sessions } from '../src/sessions.ts';
-import { boot, call, newIdentity, openRelay, pair, TestPeer, type Booted } from './helpers.ts';
+import { boot, call, newIdentity, onWorker, openRelay, pair, TestPeer, type Booted } from './helpers.ts';
 
 let server: Booted;
 before(async () => { server = await boot(); });
@@ -149,7 +149,7 @@ test('invitations and sessions expire on schedule', () => {
   let now = 1_000_000;
   const events: string[] = [];
   const online = new Set(['a', 'b']);
-  const sessions = new Sessions(new Database(':memory:'), {
+  const sessions = new Sessions(new NodeDatabase(':memory:'), {
     send: (id, type) => events.push(`${id}:${type}`),
     isOnline: (id) => online.has(id),
     severRelay: () => {},
@@ -185,7 +185,7 @@ test('sessions survive a server restart', async () => {
   const guest = await TestPeer.connect(first, identities[1]);
   await guest.request('JOIN_SESSION', created.sessionId, {}, { oneTimeToken: created.payload.token });
   await first.close();
-  assert.equal(await host.closed(), 1012);
+  assert.equal(await host.closed(), onWorker ? 1006 : 1012); // Cloudflare drops sockets without a reason.
   const second = await boot({ DATA_DIR: dir });
   try {
     const back = await TestPeer.connect(second, identities[1]);

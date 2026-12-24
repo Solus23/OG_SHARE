@@ -21,7 +21,7 @@ export interface Config {
   relayEnabled: boolean;
   relaySessionQuotaBytes: number;
   relayDeviceDailyQuotaBytes: number;
-  /** Whole server. Device identities are free to create, so only this bounds the bandwidth bill. */
+  /** Whole server. Device identities are free to create, so only this bounds the traffic. */
   relayDailyQuotaBytes: number;
   relayMaxBytesPerSecond: number;
   relayMaxLinks: number;

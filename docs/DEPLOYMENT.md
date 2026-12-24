@@ -1,77 +1,68 @@
-# Deploying the Online Services
+# Deploying the Online Services for Free
 
-> **Status**: nothing is deployed. The container and the server are tested in CI. The deploy workflow and the Fly.io settings have never been run against a real account.
+> **Status**: nothing is deployed. The Cloudflare build passes the full test suite in Cloudflare's runtime (`workerd`) on a test machine. It has never run on a real Cloudflare account.
 
-## 1. Services
+## 1. What runs where
 
-| Service | Needed for | Notes |
+One Cloudflare Worker on the **Workers Free plan** holds everything at one address, `https://og-share.<your name>.workers.dev`:
+
+| Part | How | Files |
 | --- | --- | --- |
-| Container host with a persistent disk | Signaling, relay, API | Settings are provided for Fly.io. Any host that runs `backend/Dockerfile` behind HTTPS with WebSockets works |
-| Vercel | Website and browser version | Static files only |
-| STUN | Direct connections | Public Cloudflare and Google servers by default |
-| TURN | Optional | Not needed: the built-in relay covers networks that block direct connections |
+| Website and browser version | Static files | `web/`, prepared by `backend/site.mjs` |
+| API, signaling and encrypted relay | One Durable Object with its own SQLite database | `backend/src/worker.ts` |
+| Direct connections | Public STUN servers from Cloudflare and Google | |
 
-Run exactly **one** instance. Sessions live in memory and are saved to SQLite in `DATA_DIR`, so a restart briefly interrupts transfers, which then resume. More than one instance would need a shared session store.
+No domain, paid server, TURN server or Vercel project is needed.
 
-## 2. Cost
+## 2. Free limits
 
-Fly.io prices in US dollars, checked on 2026-12-23: [resource pricing](https://docs.fly.io/about/pricing), [Free plan](https://docs.fly.io/about/free-plan.md).
+The Free plan does not bill for extra use. When a daily limit is reached, online features fail until 00:00 UTC (05:30 in India). Offline sharing is not affected. Limits checked on 2026-12-24: [Workers](https://developers.cloudflare.com/workers/platform/pricing/), [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/).
 
-- **Server**: in Virginia, $2.19 a month for 256 MB (staging) and $3.69 for 512 MB (production). Asian regions cost more.
-- **Disk**: $0.15 per GB a month.
-- **Relayed traffic**: billed once, when it leaves the server. Per GB: $0.02 in North America and Europe, $0.04 in Singapore, $0.12 in India. Direct transfers cost nothing.
-- **Free plan**: $5 of usage a month once a card is added. If a month goes over $5, all of that month's usage is billed.
+| Free limit per day | What it means here |
+| --- | --- |
+| 13,000 GB-s of running time | Enough: one server running all day uses about 11,060. Do not leave a busy staging copy running next to production |
+| 100,000 requests to the server | API calls and connections count as 1, WebSocket messages as 1/20. A device that stays online all day uses about 220 |
+| 100,000 database rows written | A few rows for each sign-in, session or saved device |
+| Static files | Unlimited |
 
-The settings use Singapore (`sin`). Mumbai (`bom`) is closer to users in India, but its traffic costs three times as much.
+The server's own limits are in `backend/wrangler.jsonc`:
 
-`RELAY_DAILY_QUOTA_MB` limits the bill. At 50 GB a day in Singapore, relay traffic cannot exceed about $2 a day. Per-device limits alone cannot do this, because anyone can create new device identities.
+- **Relay**: 5 GB a day in total, 2 GB per session, 6 pairs of devices at once. More pairs get "relay is at capacity". Direct transfers do not count.
+- **Memory**: the server has 128 MB. This is why the number of relay pairs is low. How it behaves with many slow receivers has not been measured on Cloudflare.
 
-## 3. Environments
+## 3. Set it up
 
-| | Development | Staging | Production |
-| --- | --- | --- | --- |
-| Settings | `backend/.env.example` | `backend/deploy/fly.staging.toml` | `backend/deploy/fly.production.toml` |
-| Addresses and secrets | Local `.env`, ignored by Git | GitHub environment `staging` | GitHub environment `production` |
-| Relay limit per day | 100 GB | 5 GB | 50 GB |
-| Deploys from | Your machine | Any branch | `main` only |
+1. Create a free account at [cloudflare.com](https://dash.cloudflare.com/sign-up). Open **Workers & Pages** once, so that the account gets its `workers.dev` address. Stay on the Free plan.
+2. Under **My Profile > API Tokens**, create a token from the template **Edit Cloudflare Workers**.
+3. In GitHub, open **Settings > Secrets and variables > Actions** and add the secret `CLOUDFLARE_API_TOKEN`. If the token can reach more than one account, also add the variable `CLOUDFLARE_ACCOUNT_ID`.
+4. Merge this branch to `main`: GitHub shows the workflow only once it is on the default branch.
+5. Run **Actions > OG Share Deploy Online Services** with `production`. It runs all tests, deploys, and then two temporary devices sign in, pair and send 5 MB through the live relay. The run's summary shows the addresses.
+6. Add the repository variable `OG_ONLINE_SERVER_URL` with the `wss://` address from the summary. The next app build then contains it. Without it, Online Mode stays off until the user enters an address.
 
-Staging and production refuse to start without HTTPS, allowed origins, STUN settings and a data directory.
+From your own machine: `cd backend && npm ci && npx wrangler login && npm run deploy`.
 
-**Development**: Node 22.18 or newer. `cd backend && npm ci && npm run dev`, then open <http://localhost:8787/connect>. The Android app accepts only `wss://` addresses, so test phones against staging.
+## 4. Development
 
-## 4. First deployment
+Node 22.18 or newer.
 
-Repeat for `staging` and `production` with different names. `gh` needs admin rights on the repository.
+| Command in `backend/` | What it does |
+| --- | --- |
+| `npm run dev` | Node server and website on <http://localhost:8787/connect> |
+| `npm run dev:worker` | The same on Cloudflare's runtime |
+| `npm test`, `npm run test:e2e` | Tests on Node |
+| `npm run test:worker`, `npm run test:worker:e2e` | The same tests on Cloudflare's runtime |
 
-1. Create the app and its disk:
-   ```sh
-   fly apps create <app>
-   fly volumes create ogshare_data --app <app> --region sin --size 1
-   fly ips allocate-v6 --app <app> && fly ips allocate-v4 --shared --app <app>
-   fly secrets set --app <app> --stage METRICS_TOKEN="$(openssl rand -hex 24)"
-   ```
-   For your own domain, also run `fly certs add <api domain> --app <app>` and add the DNS records it prints.
-2. Create an empty Vercel project. Do not connect it to Git: the committed files contain no server address, so an automatic deployment would switch the online page off.
-3. Create the GitHub environment under **Settings > Environments** and fill it in. Add required reviewers to `production`.
-
-   | Kind | Name | Example |
-   | --- | --- | --- |
-   | Variable | `FLY_APP` | `ogshare-staging` |
-   | Variable | `PUBLIC_URL` | `https://ogshare-staging.fly.dev`, no trailing slash |
-   | Variable | `WEB_URL` | `https://ogshare-staging.vercel.app`, no trailing slash |
-   | Variable | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | From the Vercel project settings |
-   | Secret | `FLY_API_TOKEN` | `fly tokens create deploy --app <app>` |
-   | Secret | `VERCEL_TOKEN` | A Vercel access token |
-
-4. Merge this branch to `main`: GitHub shows the workflow only once it is on the default branch. Then run **Actions > OG Share Deploy Online Services**.
-
-The workflow runs all backend and browser tests, deploys, waits for `/healthz`, and then two temporary devices pair and send 5 MB through the live relay. It then deploys the website and checks its security policy.
-
-5. To build the address into the app, set the repository variable `OG_ONLINE_SERVER_URL` to `wss://<api domain>`. Without it, Online Mode stays off until the user enters an address.
+The Android app accepts only `wss://` addresses, so test phones against a deployed server.
 
 ## 5. Running it
 
-- **Monitoring**: point an uptime check at `/healthz`. Scrape `/metrics` with `Authorization: Bearer <METRICS_TOKEN>`; watch `ogshare_relay_bytes_total`, `ogshare_relay_quota_exceeded_total` and `ogshare_rate_limited_total`. Logs are JSON; client addresses in them are hashed.
-- **Check a server by hand**: `cd backend && node test/smoke.ts https://<api domain>`.
-- **Roll back**: `fly releases --app <app> --image`, then `fly deploy --app <app> --config deploy/fly.<environment>.toml --image <earlier image>` from `backend/`, with the same `--env` values as in `deploy.yml`.
-- **Backup**: the disk holds device keys (public), saved devices, history and sessions. Losing it signs everyone out and clears saved devices, but no files are lost.
+- **Check a server by hand**: `node test/smoke.ts https://<address>`.
+- **Monitoring**: `/healthz` is public. Usage is under **Workers & Pages > og-share** in the dashboard. For `/metrics`, set a token of at least 24 characters with `npx wrangler secret put METRICS_TOKEN`. Logs contain no plain client addresses.
+- **Updating** disconnects everyone for a moment. Apps reconnect and transfers continue.
+- **Roll back**: `npx wrangler rollback`.
+- **Data**: public device keys, saved devices, opt-in history and sessions. Losing it signs everyone out and clears saved devices, but no files are lost.
+- **Location**: `LOCATION` in `wrangler.jsonc` is `apac`. It is read only when the server is first created.
+
+## 6. Hosting it yourself
+
+`backend/Dockerfile` runs the same service on any machine behind HTTPS. It needs exactly one instance and a persistent disk at `/data`. Settings are described in `backend/.env.example`. To host the website elsewhere, run `node web/configure.mjs https://<server>` on a copy of `web/` and add its address to `ALLOWED_ORIGINS`.

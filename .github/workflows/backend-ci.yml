@@ -18,7 +18,9 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      WRANGLER_SEND_METRICS: 'false'
     defaults:
       run:
         working-directory: backend
@@ -38,6 +40,14 @@ jobs:
       - name: Browser tests (Chrome to Chrome, direct and relay)
         shell: bash
         run: npm run test:e2e 2>&1 | tee test.log
+      - name: The same tests on the Cloudflare build
+        shell: bash
+        run: npm run test:worker 2>&1 | tee test.log
+      - name: Browser tests on the Cloudflare build
+        shell: bash
+        run: npm run test:worker:e2e 2>&1 | tee test.log
+      - name: The Cloudflare settings are valid
+        run: npx wrangler deploy --dry-run
       - name: Report failures
         if: failure()
         run: |

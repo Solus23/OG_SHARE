@@ -1,18 +1,14 @@
 name: OG Share Deploy Online Services
 
-# Manual only. Settings and secrets come from the chosen GitHub environment; see docs/DEPLOYMENT.md.
+# Manual only. Puts the website and the online server on the Cloudflare Workers Free plan; see docs/DEPLOYMENT.md.
 on:
   workflow_dispatch:
     inputs:
       environment:
         description: Where to deploy
         type: choice
-        options: [staging, production]
+        options: [production, staging]
         required: true
-      website:
-        description: Also deploy the website to Vercel
-        type: boolean
-        default: true
 
 concurrency:
   group: ogshare-deploy-${{ inputs.environment }}
@@ -25,79 +21,63 @@ jobs:
   test:
     uses: ./.github/workflows/backend-ci.yml
 
-  backend:
+  deploy:
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     environment: ${{ inputs.environment }}
     env:
       ENVIRONMENT: ${{ inputs.environment }}
-      FLY_APP: ${{ vars.FLY_APP }}
-      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
-      WEB_URL: ${{ vars.WEB_URL }}
+      NAME: ${{ inputs.environment == 'production' && 'og-share' || 'og-share-staging' }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v5
-      - name: Check settings
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Find the account and its address
         run: |
-          for name in FLY_APP PUBLIC_URL WEB_URL FLY_API_TOKEN; do
-            [ -n "${!name}" ] || { echo "::error::$name is not set in the $ENVIRONMENT environment"; exit 1; }
-          done
-          if [ "$ENVIRONMENT" = production ] && [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::Production deploys from main only"; exit 1
+          fail() { echo "::error::$1"; exit 1; }
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || fail "The secret CLOUDFLARE_API_TOKEN is not set"
+          if [ "$ENVIRONMENT" = production ] && [ "$GITHUB_REF" != refs/heads/main ]; then fail "Production deploys from main only"; fi
+          api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$1"; }
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            accounts=$(api accounts)
+            [ "$(jq '.result | length' <<<"$accounts")" = 1 ] || fail "Could not tell which account to use. Check the token, or set the variable CLOUDFLARE_ACCOUNT_ID"
+            CLOUDFLARE_ACCOUNT_ID=$(jq -r '.result[0].id' <<<"$accounts")
+            echo "CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID" >> "$GITHUB_ENV"
           fi
-      - uses: actions/setup-node@v5
-        with:
-          node-version: '22'
-      - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
+          subdomain=$(api "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty')
+          [ -n "$subdomain" ] || fail "This account has no workers.dev address yet. Open Workers & Pages once in the Cloudflare dashboard, then try again"
+          echo "PUBLIC_URL=https://$NAME.$subdomain.workers.dev" >> "$GITHUB_ENV"
       - name: Deploy
-        working-directory: backend
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: npx wrangler deploy --name "$NAME" --var "APP_ENV:$ENVIRONMENT" --var "PUBLIC_URL:$PUBLIC_URL"
+      - name: Check the server
         run: |
-          flyctl deploy --remote-only --ha=false --app "$FLY_APP" --config "deploy/fly.$ENVIRONMENT.toml" \
-            --env PUBLIC_URL="$PUBLIC_URL" --env WEB_URL="$WEB_URL" --env ALLOWED_ORIGINS="$WEB_URL"
-      - name: Check the public address
-        run: |
-          for i in $(seq 20); do
+          for i in $(seq 40); do
             curl -fsS "$PUBLIC_URL/healthz" | tee health.json | grep -q "\"environment\":\"$ENVIRONMENT\"" && break
-            [ "$i" = 20 ] && { echo "::error::$PUBLIC_URL is not healthy"; exit 1; }
-            sleep 3
+            [ "$i" = 40 ] && { echo "::error::$PUBLIC_URL is not healthy"; exit 1; }
+            sleep 5
           done
-          cat health.json
       - name: Sign in, pair and transfer through the relay
-        working-directory: backend
-        run: npm ci && node test/smoke.ts "$PUBLIC_URL"
-
-  website:
-    needs: backend
-    if: inputs.website
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: ${{ inputs.environment }}
-    env:
-      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
-      WEB_URL: ${{ vars.WEB_URL }}
-      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: '22'
-      - run: node web/configure.mjs "$PUBLIC_URL"
-      - name: Deploy
-        working-directory: web
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: |
-          for name in VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_TOKEN; do
-            [ -n "${!name}" ] || { echo "::error::$name is not set"; exit 1; }
-          done
-          npx --yes vercel@69.8.0 deploy --prod --yes
+        run: node test/smoke.ts "$PUBLIC_URL"
       - name: Check the website
         run: |
-          curl -fsSI "$WEB_URL/connect" | tee headers.txt
-          grep -qi "^content-security-policy:.*$PUBLIC_URL" headers.txt
-          curl -fsS "$WEB_URL/config.json" | grep -qF "$PUBLIC_URL"
+          curl -fsSI "$PUBLIC_URL/connect" | tee headers.txt
+          grep -qi '^content-security-policy:' headers.txt
+          curl -fsS "$PUBLIC_URL/config.json" | grep -qF '"apiBase":""'
+      - name: Show the addresses
+        run: |
+          {
+            echo "Website: $PUBLIC_URL"
+            echo
+            echo "Server address for the app (repository variable OG_ONLINE_SERVER_URL): \`wss://${PUBLIC_URL#https://}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

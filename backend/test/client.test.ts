@@ -150,7 +150,7 @@ test('files arrive intact over the relay, which only sees ciphertext', async () 
 
 test('a direct WebRTC path is used when possible and carries simultaneous transfers both ways', async () => {
   const [a, b] = await Promise.all([makeClient('A', { direct: true }), makeClient('B', { direct: true })]);
-  const relayedBefore = server.metrics.get('relay_bytes_total');
+  const relayedBefore = await server.metric('relay_bytes_total');
   const { peerA, peerB } = await link(a, b);
   assert.equal(peerA.link.path, 'direct');
   const data = [1, 2, 3].map(() => randomBytes(3 * 1024 * 1024));
@@ -161,7 +161,7 @@ test('a direct WebRTC path is used when possible and carries simultaneous transf
   ]);
   assert.ok(results.every((r) => r.sent.status === 'completed' && r.incoming.status === 'completed'));
   assert.ok(b.received.get('one')!.equals(data[0]!) && b.received.get('two')!.equals(data[1]!) && a.received.get('three')!.equals(data[2]!));
-  assert.equal(server.metrics.get('relay_bytes_total'), relayedBefore, 'no payload touched the server');
+  assert.equal(await server.metric('relay_bytes_total'), relayedBefore, 'no payload touched the server');
 });
 
 test('WebRTC failure falls back to the encrypted relay', async () => {

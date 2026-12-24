@@ -1,4 +1,3 @@
-import type { WebSocket } from 'ws';
 import type { Config } from './config.ts';
 import type { Device, Devices } from './devices.ts';
 import { ApiError } from './errors.ts';
@@ -8,6 +7,7 @@ import type { Metrics } from './metrics.ts';
 import type { RateLimiter } from './ratelimit.ts';
 import { RELAY_MAX_LANES, type Relay } from './relay.ts';
 import { ASSIGNABLE_ROLES, MAX_ROOM_PEERS, type Member, type Session, type Sessions } from './sessions.ts';
+import type { PeerSocket } from './socket.ts';
 import * as v from './validate.ts';
 
 /** Envelope sessionId for messages that do not belong to a session; the Android codec rejects a blank value. */
@@ -21,7 +21,7 @@ const SESSION_ID = /^[A-Za-z0-9_-]{6,64}$/;
 export const SIGNAL_CLOSE = { protocol: 4400, unauthenticated: 4401, replaced: 4409, rateLimited: 4429 } as const;
 
 interface Connection {
-  socket: WebSocket;
+  socket: PeerSocket;
   device: Device;
   ip: string;
   accessToken: string;
@@ -86,7 +86,7 @@ export class Hub {
     this.connections = deps.connections;
   }
 
-  accept(socket: WebSocket, ip: string): void {
+  accept(socket: PeerSocket, ip: string): void {
     let connection: Connection | null = null;
     let alive = true;
     const helloTimer = setTimeout(() => socket.close(SIGNAL_CLOSE.unauthenticated, 'HELLO_TIMEOUT'), HELLO_TIMEOUT_MS);
@@ -134,7 +134,7 @@ export class Hub {
     });
   }
 
-  private hello(socket: WebSocket, ip: string, envelope: Envelope): Connection {
+  private hello(socket: PeerSocket, ip: string, envelope: Envelope): Connection {
     if (envelope.type !== 'HELLO') throw new ApiError('UNAUTHENTICATED', 'The first message must be HELLO');
     const accessToken = v.string(envelope.payload, 'accessToken', 64);
     const device = this.devices.authenticate(accessToken);
@@ -165,7 +165,7 @@ export class Hub {
     }
   }
 
-  private write(socket: WebSocket, type: string, sessionId: string, payload: v.Json, requestId?: string): void {
+  private write(socket: PeerSocket, type: string, sessionId: string, payload: v.Json, requestId?: string): void {
     if (socket.readyState !== 1) return;
     if (socket.bufferedAmount > MAX_BUFFERED) return socket.terminate();
     socket.send(JSON.stringify({ protocol: 'OSP', version: '1.0.0', type, sessionId, timestampMs: Date.now(), requestId, payload }));

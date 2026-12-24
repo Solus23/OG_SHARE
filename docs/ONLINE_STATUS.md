@@ -1,6 +1,6 @@
 # Online Features: What Works and What Was Tested
 
-> Checked on 2026-12-23. "Tested" means an automated test in this repository passes. **No online feature has been used on a real phone, over a real network or on a deployed server yet.**
+> Checked on 2026-12-24. "Tested" means an automated test in this repository passes. **No online feature has been used on a real phone, over a real network or on a deployed server yet.**
 
 ## 1. Features
 
@@ -29,12 +29,13 @@ Android tests run the app's protocol code on the JVM against the browser library
 | Android to Android | Protocol tested on the JVM over relay; no devices |
 | Chrome to Chrome, direct and over relay | Tested |
 | Firefox, Safari, Edge | Not tested |
-| Android to iOS, Windows, macOS or Linux app | **Blocked**: those apps do not exist in this repository. The browser version is the only option there today |
+| Android to iOS, Windows, macOS or Linux app | **Blocked online**: those apps share only on the local network. For online sharing, open the browser version on those devices |
 | Home, mobile and office networks | Not tested; needs a deployed server |
 | Large files | 100 MB in Chrome. Larger files not tested |
 | Concurrent sessions and limits | Limits tested; no load test |
 | Server restart, wrong codes, forged or replayed sign-in, swapped identity | Tested |
-| Deployment, HTTPS certificates, real costs | **Blocked** until hosting is set up |
+| Server on Cloudflare's runtime | All server, transfer and Chrome tests pass locally |
+| Deployment on a real Cloudflare account | **Blocked** until a free account is connected ([DEPLOYMENT.md](DEPLOYMENT.md)) |
 
 On one two-core machine, 104.9 MB between two Chrome windows averaged 13.8 MB/s direct and 13.5 MB/s over relay. This is not a network speed.
 
@@ -44,6 +45,7 @@ On one two-core machine, 104.9 MB between two Chrome windows averaged 13.8 MB/s 
 - Browsers keep received files in browser storage until they are saved, so free space there limits file size. Closing the tab stops the transfer.
 - Android 15 and newer limit background data transfer to six hours a day.
 - On Android 13 and newer, notifications appear only after they are allowed in **Settings > Access Center**.
+- The free server relays at most 5 GB a day in total, for 6 pairs of devices at once. Direct transfers have no such limit.
 - A session can send 2 GB through the relay (`RELAY_SESSION_QUOTA_MB`). Larger files need a direct connection or a higher limit.
 - The WebRTC library is about 49 MB for all processor types; the debug APK in CI is about 47 MB. Splitting the APK by processor would shrink it.
 - The app includes WebRTC's license text (`assets/licenses/WEBRTC.md`) from the library's own repository, which reportedly dates from an older version. Regenerate it before a store release, and link it from the app.
