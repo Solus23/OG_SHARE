@@ -12,6 +12,19 @@ let server: Booted;
 before(async () => { server = await boot(); });
 after(() => server.close());
 
+/**
+ * Reading `localDescription` sometimes crashes the process in this Node library, which only the tests use:
+ * https://github.com/WonderInventions/node-webrtc/issues/60. Browsers are covered by test/e2e.
+ */
+class PeerConnection extends (wrtc.RTCPeerConnection as any) {
+  description: any = null;
+  async setLocalDescription(description: any) {
+    await super.setLocalDescription(description);
+    this.description = description;
+  }
+  get localDescription() { return this.description; }
+}
+
 const open: any[] = [];
 afterEach(async () => { for (const client of open.splice(0)) await client.close(); });
 
@@ -33,7 +46,7 @@ async function makeClient(name: string, { direct = false, relay = true, history 
     options: { direct, relay, history },
     platform: {
       WebSocket: hooks.WebSocket ?? WebSocket,
-      RTCPeerConnection: direct ? wrtc.RTCPeerConnection : undefined,
+      RTCPeerConnection: direct ? PeerConnection : undefined,
       store,
       prepare: async () => async (f: any) => {
         const buffer = Buffer.alloc(f.size);
@@ -156,7 +169,7 @@ test('a direct WebRTC path is used when possible and carries simultaneous transf
 
 test('WebRTC failure falls back to the encrypted relay', async () => {
   // Neither side can exchange usable candidates, as behind symmetric NATs.
-  class Blocked extends (wrtc.RTCPeerConnection as any) {
+  class Blocked extends PeerConnection {
     async setRemoteDescription(d: any) { return super.setRemoteDescription({ type: d.type, sdp: d.sdp.replace(/a=candidate.*\r\n/g, '') }); }
     async addIceCandidate() {}
   }
@@ -356,7 +369,7 @@ const offered = (peer: any) => until<any>(() => [...peer.transfers.transfers.val
 
 test('a direct connection that drops halfway continues over the relay', async () => {
   let broken = false;
-  class Flaky extends (wrtc.RTCPeerConnection as any) {
+  class Flaky extends PeerConnection {
     async setRemoteDescription(d: any) { return super.setRemoteDescription(broken ? { type: d.type, sdp: d.sdp.replace(/a=candidate.*\r\n/g, '') } : d); }
     async addIceCandidate(c: any) { if (!broken) await super.addIceCandidate(c); }
   }
