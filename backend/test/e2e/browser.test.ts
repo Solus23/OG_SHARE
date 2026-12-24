@@ -1,65 +1,22 @@
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { chromium, type Browser, type Page } from 'playwright-core';
-import { boot, type Booted } from '../helpers.ts';
+import type { Booted } from '../helpers.ts';
+import { digest, invite, NO_RTC, open, problems, receive, send, shot, start, stop } from './pages.ts';
 
 const APK = 'https://github.com/Solus23/OG_SHARE/releases/download/v9.8.7/og-share-android-debug.apk';
 const EXE = APK.replace('og-share-android-debug.apk', 'og-share-windows-setup-1.0.0.exe');
-const SHOTS = process.env.SCREENSHOT_DIR;
 let server: Booted;
-let browser: Browser;
-const problems: string[] = [];
 
 before(async () => {
   const release = {
     tag_name: 'v9.8.7', name: '', published_at: '2026-01-01', html_url: 'https://github.com/Solus23/OG_SHARE/releases/v9.8.7',
     assets: [APK, EXE].map((url) => ({ name: url.split('/').pop(), browser_download_url: url, size: 5, digest: `sha256:${'a'.repeat(64)}`, state: 'uploaded' })),
   };
-  const github = (async () => Response.json([release])) as unknown as typeof fetch;
-  server = await boot({ STATIC_DIR: new URL('../../../web', import.meta.url).pathname }, github);
-  browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH,
-    channel: process.env.CHROMIUM_PATH ? undefined : 'chrome',
-    args: ['--no-sandbox', '--disable-features=WebRtcHideLocalIpsWithMdns'],
-  });
-  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  server = await start((async () => Response.json([release])) as unknown as typeof fetch);
 });
-after(async () => {
-  await browser?.close();
-  await server.close();
-});
-
-async function open(url = `${server.http}/connect`, setup?: string): Promise<Page> {
-  const context = await browser.newContext({ acceptDownloads: true });
-  if (setup) await context.addInitScript(setup);
-  const page = await context.newPage();
-  page.on('pageerror', (error) => problems.push(String(error)));
-  page.on('console', (message) => { if (message.type() === 'error') problems.push(message.text()); });
-  await page.goto(url);
-  return page;
-}
-
-const shot = (page: Page, name: string) => (SHOTS ? page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }) : null);
-
-async function send(from: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) {
-  const [chooser] = await Promise.all([from.waitForEvent('filechooser'), from.click('.send-files')]);
-  await chooser.setFiles(files);
-}
-
-async function invite(host: Page): Promise<string> {
-  await host.click('#create-pair:enabled');
-  return (await host.getAttribute('#copy-link', 'data-link'))!;
-}
-
-async function receive(guest: Page) {
-  await guest.getByRole('button', { name: 'Accept' }).click();
-  const [download] = await Promise.all([guest.waitForEvent('download'), guest.getByRole('button', { name: 'Save', exact: true }).click({ timeout: 60_000 })]);
-  return readFileSync((await download.path())!);
-}
-
-const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+after(stop);
 
 test('two browsers share a file directly through an invitation link', async () => {
   const host = await open();
@@ -84,8 +41,7 @@ test('two browsers share a file directly through an invitation link', async () =
 });
 
 test('without WebRTC a typed code works over the relay after comparing codes', async () => {
-  const noRtc = 'delete window.RTCPeerConnection;';
-  const [host, guest] = await Promise.all([open(undefined, noRtc), open(undefined, noRtc)]);
+  const [host, guest] = await Promise.all([open(undefined, NO_RTC), open(undefined, NO_RTC)]);
   await invite(host);
   await guest.fill('#join-code', (await host.textContent('#invite-code'))!);
   await guest.getByRole('button', { name: 'Join', exact: true }).click();
@@ -118,7 +74,7 @@ test('the page fits a phone and the download centre still works', async () => {
   for (const href of [APK, EXE]) assert.equal(await page.locator(`#editions-grid a[href="${href}"]`).count(), 1);
   await shot(page, 'download');
   await page.locator('#editions-grid').getByRole('link', { name: 'Open Web Receiver' }).click();
-  await page.locator('#create-pair:enabled').waitFor();
+  await page.locator('#copy-link').waitFor(); // This tab still has its invitation open.
   await page.context().close();
 });
 
@@ -128,7 +84,7 @@ test('no page reported a script or security policy error', () => {
 
 test('measured throughput', { skip: !process.env.BENCH }, async () => {
   const results: Record<string, string> = {};
-  for (const [name, setup] of [['direct', undefined], ['relay', 'delete window.RTCPeerConnection;']] as const) {
+  for (const [name, setup] of [['direct', undefined], ['relay', NO_RTC]] as const) {
     const host = await open(undefined, setup);
     const guest = await open(await invite(host), setup);
     await host.getByRole('button', { name: 'Let in' }).click();

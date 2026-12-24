@@ -54,6 +54,36 @@ jobs:
           text=$(grep -A 25 '^not ok' test.log | head -c 3000 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
           echo "::error title=Failed tests::$text"
 
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx playwright-core install --with-deps ${{ matrix.browser }}
+      - name: The online page in ${{ matrix.browser }}
+        shell: bash
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: node --test --test-timeout=600000 test/e2e/page.test.ts 2>&1 | tee test.log
+      - name: Report failures
+        if: failure()
+        run: |
+          grep -A 14 '^not ok' test.log | grep -E '^not ok|error:|waiting for|Error|^    [+-]' | head -c 6000 | split -l 12 - part.
+          for file in part.*; do echo "::error title=Failed tests::$(sed 's/%/%25/g' "$file" | awk '{printf "%s%%0A", $0}')"; done
+
   container:
     runs-on: ubuntu-latest
     timeout-minutes: 10

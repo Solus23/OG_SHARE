@@ -1,5 +1,5 @@
 import { Emitter } from './signal.js';
-import { fromBase64, randomId, sha256, toBase64 } from './crypto.js';
+import { fromBase64, randomId, sha256, toBase64, utf8 } from './crypto.js';
 
 export const BLOCK = 1024 * 1024;
 const SLICE = 60 * 1024;
@@ -8,6 +8,8 @@ const WINDOW_BLOCKS = 16;
 const FILES_PER_MESSAGE = 100;
 const MAX_FILES = 2000;
 const MAX_FILE_BYTES = 2 ** 32 * BLOCK;
+const MAX_NAME_BYTES = 200;
+const REOFFER_MS = 10_000;
 const FINAL = new Set(['completed', 'failed', 'cancelled', 'rejected']);
 
 const blocksIn = (size) => Math.ceil(size / BLOCK);
@@ -21,8 +23,14 @@ export async function rootHash(hashes) {
 
 /** Strips paths, control and bidi characters so a peer cannot choose where or how a file appears. */
 export function safeName(name) {
-  const clean = String(name).split(/[\\/]/).pop().replace(/[\p{Cc}\p{Cf}<>:"|?*]/gu, '_').replace(/^\.+/, '').trim().slice(0, 180);
-  return clean || 'file';
+  const clean = String(name).split(/[\\/]/).pop().replace(/[\p{Cc}\p{Cf}<>:"|?*]/gu, '_').replace(/^[. ]+|[. ]+$/g, '');
+  const dot = clean.lastIndexOf('.');
+  const extension = dot > 0 && clean.length - dot <= 16 ? clean.slice(dot) : '';
+  // File systems limit names in bytes, so shorten the part before the extension.
+  const stem = [...clean.slice(0, clean.length - extension.length)];
+  let room = MAX_NAME_BYTES - utf8(extension).length;
+  const kept = stem.findIndex((character) => (room -= utf8(character).length) < 0);
+  return (kept < 0 ? clean : stem.slice(0, kept).join('') + extension) || 'file';
 }
 
 /** Measured throughput over the last few seconds of acknowledged bytes. */
@@ -128,6 +136,7 @@ export class TransferManager extends Emitter {
     this.sleepers = [];
     this.activeLanes = 1;
     this.turn = 0;
+    this.reofferMs = REOFFER_MS;
     link.on('control', (message) => this.enqueue(() => this.control(message)));
     link.on('data', (plain) => this.data(plain));
     link.on('state', (state) => this.linkChanged(state));
@@ -149,13 +158,21 @@ export class TransferManager extends Emitter {
   }
 
   linkChanged(state) {
+    clearTimeout(this.reofferTimer);
     if (state === 'connected') {
       this.unacked.clear();
       this.activeLanes = 1;
+      // The peer may have missed how a transfer ended. It ignores this for transfers it knows are over.
+      for (const t of this.transfers.values()) if (t.direction === 'send' && ['cancelled', 'failed'].includes(t.status)) this.sendCancel(t);
       for (const t of this.active) {
-        if (t.direction === 'send') this.sendOffer(t);
-        else t.ref = null; // Valid again once the peer re-offers it on this link.
+        if (t.direction === 'send') {
+          if (t.status === 'interrupted') t.setStatus('offered');
+          this.sendOffer(t);
+        } else t.ref = null; // Valid again once the peer re-offers it on this link.
       }
+      this.reofferTimer = setTimeout(() => {
+        for (const t of this.active) if (t.direction === 'receive' && t.ref === null) this.finish(t, 'failed', 'The other device no longer has these files open');
+      }, this.reofferMs);
       return;
     }
     this.unacked.clear();
@@ -345,9 +362,10 @@ export class TransferManager extends Emitter {
       const open = await this.prepare(t);
       for (const file of t.files) file.open = () => (file.sink ??= open(file));
     } catch (error) {
-      this.cancel(t, 'failed', error.message);
+      t.setStatus('offered'); // The user may free some space or choose another place.
       throw error;
     }
+    if (t.finished) return;
     t.approved = true;
     this.sendAccept(t);
   }
@@ -425,7 +443,11 @@ export class TransferManager extends Emitter {
     await file.writing;
     if (t.finished || file.verified) return this.link.sendControl({ t: 'ok', id: t.id, f });
     if (file.have.size === blocksIn(file.size) && equal(await rootHash(file.hashes), fromBase64(root))) {
-      file.result = await (await file.open()).close();
+      try {
+        file.result = await (await file.open()).close();
+      } catch (error) {
+        return this.cancel(t, 'failed', error.message);
+      }
       file.verified = true;
       this.link.sendControl({ t: 'ok', id: t.id, f });
       if (t.files.every((x) => x.verified)) this.finish(t, 'completed');
@@ -457,8 +479,12 @@ export class TransferManager extends Emitter {
 
   cancel(t, status = 'cancelled', error = null) {
     if (t.finished) return;
-    this.link.sendControl({ t: 'cancel', id: t.id, failed: status === 'failed', reason: error });
     this.finish(t, status, error);
+    this.sendCancel(t);
+  }
+
+  sendCancel(t) {
+    this.link.sendControl({ t: 'cancel', id: t.id, failed: t.status === 'failed', reason: t.error });
   }
 
   finish(t, status, error = null) {
@@ -543,13 +569,15 @@ export class TransferManager extends Emitter {
     if (known) { // The link came back.
       if (known.direction !== 'receive') return;
       if (known.status === 'completed') return this.sendAccept(known); // The final confirmation was lost.
-      if (known.finished) return this.link.sendControl({ t: 'cancel', id: known.id });
+      if (known.finished) return this.sendCancel(known);
       known.ref = message.ref;
+      if (!known.known) known.files = []; // The connection dropped inside the list, which now starts over.
       if (message.paused) known.pausedBy.add('peer');
       else known.pausedBy.delete('peer');
-      if (known.pausedBy.has('me')) this.link.sendControl({ t: 'pause', id: known.id });
+      this.link.sendControl({ t: known.pausedBy.has('me') ? 'pause' : 'resume', id: known.id }); // Either may have been missed.
       if (known.approved) return this.sendAccept(known);
-      return known.setStatus('offered');
+      if (known.status !== 'preparing') known.setStatus('offered');
+      return;
     }
     if (!Number.isInteger(message.count) || message.count < 1 || message.count > MAX_FILES || !/^[\w-]{8,64}$/.test(message.id)) throw new Error('Peer sent an invalid offer');
     if (!this.peerMaySend() || this.active.length >= 32) return this.link.sendControl({ t: 'reject', id: message.id });
@@ -608,7 +636,7 @@ export class TransferManager extends Emitter {
     }
     const grant = this.shared && this.shared.expiresAtMs > Date.now() ? this.shared : null;
     const blobs = grant && message.t === 'fetch' && Array.isArray(message.files) ? message.files.map((id) => grant.files.get(id)) : [];
-    if (!grant || !this.trusted() || (message.t === 'fetch' && (blobs.length === 0 || blobs.includes(undefined)))) {
+    if (!grant || !this.trusted() || !this.maySend() || (message.t === 'fetch' && (blobs.length === 0 || blobs.includes(undefined)))) {
       this.shared = grant;
       return this.link.sendControl({ t: 'denied', rid: message.rid });
     }

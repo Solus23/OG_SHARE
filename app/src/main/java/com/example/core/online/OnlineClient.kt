@@ -150,6 +150,8 @@ class OnlineClient(
 
     private var session: Session? = null
     private var waiting: Waiting? = null
+    private var opening = 0
+    private val abandoning = HashSet<String>()
     private var trusted = emptySet<String>()
     private var contacts = emptyList<OnlineContact>()
     private var incoming: OnlineIncomingInvite? = null
@@ -250,11 +252,42 @@ class OnlineClient(
         }
     }
 
+    /** Runs a step that opens a session. Messages for that session may arrive before it is open. */
+    private suspend fun opening(step: suspend () -> Unit) {
+        opening++
+        try {
+            step()
+        } finally {
+            opening--
+        }
+    }
+
+    /**
+     * The server still counts this device as a member of a session it no longer has, for example because the
+     * user stopped waiting or the app was restarted. Leaving tells the other device instead of keeping it waiting.
+     */
+    private fun abandon(id: String) {
+        if (opening > 0 || !abandoning.add(id)) return
+        scope.launch {
+            try {
+                val payload = signal.request("RESUME_SESSION", id).payload
+                // Leaving as the host would end a room that others are still using.
+                if (payload["kind"] == "pair" || payload["role"] != "HOST") signal.request("LEAVE_SESSION", id)
+            } catch (_: OnlineException) {
+                // Already over.
+            } finally {
+                abandoning -= id
+            }
+        }
+    }
+
     private fun participant() = mapOf("transports" to transports, "allowRelay" to config.allowRelay)
 
     // Sessions
 
-    suspend fun createSession(room: Boolean) = confined {
+    suspend fun createSession(room: Boolean) = confined { opening { create(room) } }
+
+    private suspend fun create(room: Boolean) {
         leaveCurrent()
         val secret = OnlineCrypto.randomId(22) // Known only to people who see the link or QR code, never to the server.
         val reply = signal.request(
@@ -279,7 +312,9 @@ class OnlineClient(
 
     suspend fun dismissIncomingInvite() = confined { incoming = null }
 
-    private suspend fun join(sessionId: String, token: String?, secret: String?, code: String?) = confined {
+    private suspend fun join(sessionId: String, token: String?, secret: String?, code: String?) = confined { opening { enter(sessionId, token, secret, code) } }
+
+    private suspend fun enter(sessionId: String, token: String?, secret: String?, code: String?) {
         leaveCurrent()
         val attempt = suspend {
             signal.request("JOIN_SESSION", sessionId, participant() + listOfNotNull(code?.let { "code" to it }), token)
@@ -419,7 +454,10 @@ class OnlineClient(
                 return
             }
         }
-        val current = session?.takeIf { it.id == sessionId } ?: return
+        val current = session?.takeIf { it.id == sessionId } ?: run {
+            if (type == "SESSION_READY" || type == "ICE_HINT") abandon(sessionId)
+            return
+        }
         when (type) {
             "PEER_JOINED" -> {
                 val info = payload.obj("peer")

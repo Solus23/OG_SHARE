@@ -184,7 +184,7 @@ internal class OnlineLink(
         if (type == "s") {
             val records = current.signalRecords ?: return
             val inner = OnlineJson.decode(String(records.open(OspCryptoUtils.decodeBase64(message.text("d")))))
-            return handleNegotiation(current, inner)
+            return orRelay(current) { handleNegotiation(current, inner) }
         }
         val reply = current.handshake.receive(message)
         if (current.handshake.authenticated) {
@@ -193,13 +193,26 @@ internal class OnlineLink(
             inviteVerified = inviteVerified || current.handshake.inviteVerified
         }
         reply?.let(::signalPeer)
-        if (current.handshake.authenticated) choosePath(current)
+        if (current.handshake.authenticated) orRelay(current) { choosePath(current) }
     }
 
     private fun negotiate(current: Attempt, message: Map<String, Any?>) {
         if (attempt !== current) return
         val record = current.signalRecords!!.seal(OnlineJson.encode(message).toByteArray())
         signalPeer(mapOf("t" to "s", "a" to current.id, "d" to OspCryptoUtils.encodeBase64(record)))
+    }
+
+    /** WebRTC can also fail with an exception. The relay does not need it. */
+    private suspend fun orRelay(current: Attempt, step: suspend () -> Unit) {
+        try {
+            step()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (attempt !== current || current.relayStarted) return
+            dropDirect(current)
+            if (initiator) requestRelay(current) // Otherwise the other side asks for it once its own attempt times out.
+        }
     }
 
     private suspend fun choosePath(current: Attempt) {

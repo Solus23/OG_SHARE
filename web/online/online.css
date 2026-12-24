@@ -54,6 +54,9 @@
 .grow { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 .grow .muted { margin: 0; font-size: 0.86rem; }
 
+.files { flex: 1 1 100%; margin-top: 0; }
+.notice .btn { margin-left: 8px; }
+
 .session-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .session-head h1 { margin: 0; font-size: clamp(1.5rem, 3vw, 2rem); }
 

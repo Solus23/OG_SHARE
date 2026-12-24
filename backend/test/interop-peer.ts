@@ -72,6 +72,12 @@ const commands: Record<string, (c: any) => unknown> = {
     say('sending', { files: made.map((m) => ({ name: m.file.name, sha256: m.sha256 })) });
     peer.transfers.send(made.map((m) => m.file));
   },
+  cut() { peer.link.lost(new Error('Test: connection cut')); },
+  /** What a reloaded page does to its files. */
+  reload() {
+    peer.transfers.transfers.clear();
+    peer.link.lost(new Error('Test: page reloaded'));
+  },
   dropAt({ bytes }) { dropAt = bytes; },
   share({ files }) { peer.transfers.share(makeFiles(files).map((m) => m.file), 60); say('shared'); },
   async leave() { await session.leave(); },

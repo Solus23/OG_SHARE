@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, afterEach, before, test } from 'node:test';
 import wrtc from '@roamhq/wrtc';
-import { boot, type Booted } from './helpers.ts';
+import { boot, until, type Booted } from './helpers.ts';
 // The website's own client library runs unchanged in Node, so these tests cover the shipped code.
 import { buildInvite, OnlineClient, parseInvite } from '../../web/online/client.js';
 import { derToRaw, rawToDer, RecordChannel } from '../../web/online/crypto.js';
@@ -50,19 +50,6 @@ async function makeClient(name: string, { direct = false, relay = true, history 
   return { client, received, store };
 }
 
-function until<T>(check: () => T | undefined | false | null, what: string, timeoutMs = 20_000): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const started = Date.now();
-    const poll = () => {
-      const value = check();
-      if (value) return resolve(value);
-      if (Date.now() - started > timeoutMs) return reject(new Error(`Timed out waiting for ${what}`));
-      setTimeout(poll, 5);
-    };
-    poll();
-  });
-}
-
 async function link(a: any, b: any, settings = {}, viaLink = true) {
   const mine = await a.client.createSession({ approvalRequired: false, ...settings });
   const invite = parseInvite(buildInvite('https://site.example/receive', { sessionId: mine.id, token: mine.invite.token, secret: mine.invite.secret }));
@@ -106,6 +93,9 @@ test('received names cannot escape the download folder', () => {
   assert.equal(safeName('C:\\x\\..\\.bashrc'), 'bashrc');
   assert.equal(safeName('invoice\u202Efdp.exe'), 'invoice_fdp.exe');
   assert.equal(safeName('..'), 'file');
+  assert.equal(safeName('report. .'), 'report', 'Windows folders refuse a trailing dot');
+  const long = safeName(`${'日本語'.repeat(80)}.pdf`);
+  assert.ok(long.endsWith('.pdf') && Buffer.byteLength(long) <= 240, 'long names keep their type and fit a file system');
 });
 
 test('an invitation link verifies both devices without a code', async () => {
@@ -360,4 +350,225 @@ test('contacts are verified in later sessions and history stores no names', asyn
   const { sessionId } = await invited;
   const joined = await b.client.join({ sessionId });
   assert.equal(joined.peers.get(a.client.identity.id).verified, true);
+});
+
+const offered = (peer: any) => until<any>(() => [...peer.transfers.transfers.values()].find((t: any) => t.direction === 'receive' && t.known), 'offer');
+
+test('a direct connection that drops halfway continues over the relay', async () => {
+  let broken = false;
+  class Flaky extends (wrtc.RTCPeerConnection as any) {
+    async setRemoteDescription(d: any) { return super.setRemoteDescription(broken ? { type: d.type, sdp: d.sdp.replace(/a=candidate.*\r\n/g, '') } : d); }
+    async addIceCandidate(c: any) { if (!broken) await super.addIceCandidate(c); }
+  }
+  const hooks = { write: () => new Promise((r) => setTimeout(r, 10)) };
+  const [a, b] = await Promise.all([makeClient('A', { direct: true }), makeClient('B', { direct: true, hooks })]);
+  for (const x of [a, b]) x.client.platform.RTCPeerConnection = Flaky;
+  const { peerA, peerB } = await link(a, b);
+  assert.equal(peerA.link.path, 'direct');
+  const data = randomBytes(24 * 1024 * 1024);
+  const sent = peerA.transfers.send([file('big', data)]);
+  const incoming = await offered(peerB);
+  await peerB.transfers.accept(incoming);
+  await until(() => incoming.done > 4 * 1024 * 1024, 'progress');
+  broken = true;
+  peerB.link.attempt.pc.close();
+  await until(() => sent.finished && incoming.finished, 'recovery over the relay', 60_000);
+  assert.equal(sent.status, 'completed');
+  assert.equal(peerA.link.path, 'relay');
+  assert.ok(b.received.get('big')!.equals(data));
+});
+
+test('a browser whose WebRTC throws still connects over the relay', async () => {
+  class Broken { constructor() { throw new Error('WebRTC is blocked'); } }
+  for (const broken of ['A', 'B']) {
+    const [a, b] = await Promise.all([makeClient('A', { direct: true }), makeClient('B', { direct: true })]);
+    (broken === 'A' ? a : b).client.platform.RTCPeerConnection = Broken;
+    const { peerA } = await link(a, b);
+    assert.equal(peerA.link.path, 'relay');
+  }
+});
+
+test('a drop while a long file list is sent does not break the link', async () => {
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B')]);
+  const { peerA, peerB } = await link(a, b);
+  const send = peerA.link.sendControl.bind(peerA.link);
+  let lists = 0;
+  peerA.link.sendControl = (message: any) => {
+    if (message.t !== 'files' || ++lists !== 2) return send(message);
+    void until(() => [...peerB.transfers.transfers.values()][0]?.files.length === 100, 'half the list').then(() => {
+      for (const s of peerA.link.attempt.relaySockets) s.close();
+    });
+    return Promise.resolve(false);
+  };
+  const sent = peerA.transfers.send(Array.from({ length: 150 }, (_, i) => file(`f${i}`, Uint8Array.of(i))));
+  const incoming = await offered(peerB);
+  await until(() => incoming.status === 'offered' && peerB.link.state === 'connected', 'offer after reconnecting');
+  await peerB.transfers.accept(incoming);
+  await until(() => sent.finished, 'transfer end');
+  assert.equal(sent.status, 'completed');
+  assert.equal(b.received.size, 150);
+});
+
+test('a transfer the sender no longer has fails instead of waiting forever', async () => {
+  const hooks = { write: () => new Promise((r) => setTimeout(r, 20)) };
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B', { hooks })]);
+  const { peerA, peerB } = await link(a, b);
+  peerB.transfers.reofferMs = 300;
+  peerA.transfers.send([file('big', randomBytes(30 * 1024 * 1024))]);
+  const incoming = await offered(peerB);
+  await peerB.transfers.accept(incoming);
+  await until(() => incoming.done > 0, 'progress');
+  peerA.transfers.transfers.clear(); // As after reloading the sender's page.
+  for (const s of peerA.link.attempt.relaySockets) s.close();
+  await until(() => incoming.finished, 'failure');
+  assert.equal(incoming.status, 'failed');
+  assert.match(incoming.error, /no longer/);
+});
+
+test('files that cannot be stored stay on offer, so another place can be chosen', async () => {
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B')]);
+  const { peerA, peerB } = await link(a, b);
+  const sent = peerA.transfers.send([file('x', Uint8Array.of(1))]);
+  const incoming = await offered(peerB);
+  const { prepare } = peerB.transfers;
+  peerB.transfers.prepare = async () => { throw new Error('Not enough space'); };
+  await assert.rejects(peerB.transfers.accept(incoming), /Not enough space/);
+  assert.equal(incoming.status, 'offered');
+  peerB.transfers.prepare = prepare;
+  await peerB.transfers.accept(incoming);
+  await until(() => sent.finished, 'transfer end');
+  assert.equal(sent.status, 'completed');
+});
+
+test('a viewer who shared files is refused without losing the connection', async () => {
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B')]);
+  const { mine, theirs, peerA, peerB } = await link(a, b, { kind: 'room' });
+  peerB.transfers.share([file('x', Uint8Array.of(1))], 300);
+  const { files } = await peerA.transfers.browse();
+  await mine.setRole(b.client.identity.id, 'VIEWER');
+  await until(() => theirs.role === 'VIEWER', 'role');
+  const states: string[] = [];
+  peerA.link.on('state', (state: string) => states.push(state));
+  await assert.rejects(peerA.transfers.fetch([files[0].id]), /not sharing/);
+  assert.deepEqual(states, []);
+});
+
+test('waiting for the host can be cancelled, and the host is told if it lets the device in later', async () => {
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B')]);
+  const mine = await a.client.createSession({ kind: 'room' });
+  const stop = new AbortController();
+  const joining = b.client.join({ code: mine.invite.numericCode }, { signal: stop.signal });
+  await until(() => mine.pending.length === 1, 'join request');
+  stop.abort();
+  await assert.rejects(joining, { name: 'AbortError' });
+  await mine.approve(b.client.identity.id, true);
+  await until(() => mine.peers.size === 0, 'the cancelled device to leave');
+  assert.equal(b.client.sessions.size, 0);
+});
+
+test('a reloaded page returns to its session and unfinished files are offered again', async () => {
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B')]);
+  const { mine, theirs, peerA } = await link(a, b, {}, false);
+  const [peerOfB] = theirs.peers.values();
+  mine.confirm(peerA);
+  theirs.confirm(peerOfB);
+  const sent = peerA.transfers.send([file('x', randomBytes(3_000_000))]);
+  await offered(peerOfB);
+  const saved = JSON.parse(JSON.stringify(theirs.saved()));
+  b.client.signal.close(); // The page is gone: no goodbye, and nothing in memory survives.
+  for (const s of peerOfB.link.attempt.relaySockets) s.close();
+  const again = await makeClient('B', { store: b.store });
+  const restored = await again.client.restore(saved);
+  const peer = restored.peers.get(a.client.identity.id);
+  assert.equal(peer.verified, true);
+  const incoming = await offered(peer);
+  await peer.transfers.accept(incoming);
+  await until(() => sent.finished, 'transfer end');
+  assert.equal(sent.status, 'completed');
+  await mine.leave();
+  await assert.rejects(again.client.restore(saved), { code: 'SESSION_NOT_FOUND' });
+});
+
+test('a device that lost its session leaves it, so the other side is not kept waiting', async () => {
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B')]);
+  const { mine, peerB } = await link(a, b);
+  b.client.signal.close();
+  for (const s of peerB.link.attempt.relaySockets) s.close();
+  await makeClient('B', { store: b.store });
+  await until(() => mine.closedReason === 'PEER_LEFT', 'the session to end');
+});
+
+/** A transfer whose receiver writes slowly, so there is time to act on it halfway. */
+async function halfway(hooks: any = {}) {
+  hooks.write ??= () => new Promise((r) => setTimeout(r, 15));
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B', { hooks })]);
+  const { peerA, peerB } = await link(a, b);
+  const data = randomBytes(30 * 1024 * 1024);
+  const sent = peerA.transfers.send([file('big', data)]);
+  const incoming = await offered(peerB);
+  await peerB.transfers.accept(incoming);
+  await until(() => sent.done > 0, 'progress');
+  const drop = async () => {
+    for (const s of peerB.link.attempt.relaySockets) s.close();
+    await until(() => peerA.link.state !== 'connected' && peerB.link.state !== 'connected', 'the drop');
+  };
+  return { a, b, peerA, peerB, sent, incoming, data, drop };
+}
+
+test('a transfer resumed while the connection is down continues', async () => {
+  for (const side of ['receiver', 'sender']) {
+    const { b, peerA, peerB, sent, incoming, data, drop } = await halfway();
+    const [transfers, mine, other] = side === 'receiver' ? [peerB.transfers, incoming, sent] : [peerA.transfers, sent, incoming];
+    transfers.pause(mine);
+    await until(() => other.status === 'paused', 'pause');
+    await drop();
+    transfers.resume(mine);
+    await until(() => sent.finished && incoming.finished, `completion after the ${side} resumed`);
+    assert.equal(sent.status, 'completed');
+    assert.ok(b.received.get('big')!.equals(data));
+  }
+});
+
+test('a transfer cancelled while the connection is down is cancelled on both sides', async () => {
+  for (const side of ['receiver', 'sender']) {
+    const { peerA, peerB, sent, incoming, drop } = await halfway();
+    await drop();
+    if (side === 'receiver') peerB.transfers.cancel(incoming);
+    else peerA.transfers.cancel(sent);
+    await until(() => sent.finished && incoming.finished, `the ${side}'s cancellation`);
+    assert.deepEqual([sent.status, incoming.status], ['cancelled', 'cancelled']);
+  }
+});
+
+test('a file that cannot be finished on disk fails the transfer, not the connection', async () => {
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B')]);
+  const { peerA, peerB } = await link(a, b);
+  const states: string[] = [];
+  peerB.link.on('state', (state: string) => states.push(state));
+  peerB.transfers.prepare = async () => async () => ({ write: async () => {}, close: async () => { throw new Error('Disk full'); }, abort: async () => {} });
+  const { sent, incoming } = await transferAll(peerA, peerB, [file('x', Uint8Array.of(1))]);
+  assert.deepEqual([sent.status, incoming.status, incoming.error], ['failed', 'failed', 'Disk full']);
+  assert.deepEqual(states, []);
+});
+
+test('a drop while the receiver prepares does not ask or prepare twice', async () => {
+  const [a, b] = await Promise.all([makeClient('A'), makeClient('B')]);
+  const { peerA, peerB } = await link(a, b);
+  const sent = peerA.transfers.send([file('x', Uint8Array.of(1))]);
+  const incoming = await offered(peerB);
+  const { prepare } = peerB.transfers;
+  let prepared = 0;
+  let ready!: () => void;
+  const gate = new Promise<void>((resolve) => { ready = resolve; });
+  peerB.transfers.prepare = async (t: any) => { prepared++; await gate; return prepare(t); };
+  const accepting = peerB.transfers.accept(incoming);
+  for (const s of peerB.link.attempt.relaySockets) s.close();
+  await until(() => peerB.link.state !== 'connected', 'the drop');
+  await until(() => peerB.link.state === 'connected' && incoming.ref !== null, 'the repeated offer');
+  assert.equal(incoming.status, 'preparing');
+  await peerB.transfers.accept(incoming);
+  ready();
+  await accepting;
+  await until(() => sent.finished, 'transfer end');
+  assert.deepEqual([sent.status, prepared], ['completed', 1]);
 });

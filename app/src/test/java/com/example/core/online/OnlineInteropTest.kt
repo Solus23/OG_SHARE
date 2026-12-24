@@ -89,13 +89,13 @@ class OnlineInteropTest {
 
     private class Device(val client: OnlineClient, val received: MutableMap<String, ByteArray>, val discarded: MutableList<String>)
 
-    private fun device(trust: MemoryTrust = MemoryTrust()): Device {
+    private fun device(trust: MemoryTrust = MemoryTrust(), direct: DirectConnector? = null): Device {
         val received = Collections.synchronizedMap(HashMap<String, ByteArray>())
         val discarded = Collections.synchronizedList(ArrayList<String>())
         val client = OnlineClient(
             identity = SoftwareEcdsaIdentityProvider(),
             network = OkHttpOnlineNetwork(),
-            direct = null, // WebRTC needs Android; the relay path runs here.
+            direct = direct, // WebRTC needs Android; the relay path runs here.
             sinks = { name, size, _ ->
                 val bytes = ByteArray(size.toInt())
                 object : OnlineSink {
@@ -270,5 +270,81 @@ class OnlineInteropTest {
         joining.join()
         assertEquals("DECLINED", (failure as OnlineException).code)
         assertFalse(guest.client.state.value.waitingForApproval)
+    }
+
+    @Test
+    fun choicesMadeWhileTheConnectionIsDown_reachTheOtherSide() = runBlocking {
+        val phone = device()
+        phone.client.online()
+        tell("cmd" to "create", "kind" to "pair")
+        phone.client.joinWithInvite(OnlineInvite.parse(event("created").text("link"))!!)
+        val peer = phone.client.linked()
+        event("linked")
+        suspend fun cut(how: String) {
+            tell("cmd" to how)
+            phone.client.until("the drop") { it.session?.peers?.single()?.link != OnlineLinkState.CONNECTED }
+        }
+        suspend fun download(count: Int): String {
+            tell("cmd" to "send", "files" to listOf(mapOf("name" to "down$count.bin", "size" to 60 * 1024 * 1024)))
+            val id = phone.client.until("offer") { it.transfers().size == count }.transfers().last().id
+            phone.client.pause(peer.id, id)
+            phone.client.accept(peer.id, id)
+            delay(300)
+            return id
+        }
+
+        val resumed = download(1)
+        cut("cut")
+        phone.client.resume(peer.id, resumed)
+        phone.client.until("the resumed download") { it.transfers().last().status == OnlineTransferStatus.COMPLETED }
+        assertEquals("completed", event("finished")["status"])
+
+        val cancelled = phone.client.send(peer.id, listOf(MemorySource("up.bin", ByteArray(60 * 1024 * 1024))))
+        phone.client.pause(peer.id, cancelled)
+        delay(300)
+        cut("cut")
+        phone.client.cancel(peer.id, cancelled)
+        assertEquals("cancelled", event("finished")["status"])
+
+        download(3)
+        cut("reload")
+        val lost = phone.client.until("files that are gone") { it.transfers().last().status.finished }.transfers().last()
+        assertEquals(OnlineTransferStatus.FAILED, lost.status)
+    }
+
+    @Test
+    fun webRtcThatThrows_fallsBackToTheRelay() = runBlocking {
+        val broken = object : DirectConnector {
+            override fun open(iceServers: List<DirectConnector.IceServer>, channels: Int, listener: DirectConnector.Listener): DirectConnector.Connection =
+                throw IllegalStateException("No WebRTC here")
+        }
+        val host = device(direct = broken)
+        val guest = device(direct = broken)
+        host.client.online()
+        guest.client.online()
+        host.client.createSession(room = false)
+        val invite = host.client.state.value.session!!.invite!!
+        val joining = thread { runBlocking { guest.client.joinWithInvite(invite) } }
+        host.client.until("join request") { it.session?.pending?.size == 1 }
+        host.client.decide(host.client.state.value.session!!.pending.single().deviceId, approved = true)
+        joining.join()
+        assertTrue(host.client.linked().verified && guest.client.linked().verified)
+    }
+
+    @Test
+    fun hostIsToldWhenTheGuestStoppedWaiting() = runBlocking {
+        val host = device()
+        val guest = device()
+        host.client.online()
+        guest.client.online()
+        host.client.createSession(room = false)
+        val code = host.client.state.value.session!!.numericCode!!
+        val joining = thread { runCatching { runBlocking { guest.client.joinWithCode(code) } } }
+        host.client.until("join request") { it.session?.pending?.size == 1 }
+        guest.client.cancelWaiting()
+        joining.join()
+        host.client.decide(host.client.state.value.session!!.pending.single().deviceId, approved = true)
+        host.client.until("the guest to leave") { it.session == null }
+        assertEquals(null, guest.client.state.value.session)
     }
 }
