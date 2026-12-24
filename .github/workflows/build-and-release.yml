@@ -250,7 +250,8 @@ jobs:
   desktop-macos:
     name: macOS Companion (DMG + ZIP)
     needs: [desktop-shared-tests]
-    runs-on: macos-latest
+    # GitHub often has no free arm64 Mac, and cancels the job. The Intel image builds both architectures.
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - name: Checkout repository

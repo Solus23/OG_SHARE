@@ -15,10 +15,10 @@ OG Share is **one product ecosystem** sharing a unified protocol and core transf
 | **OG Share Performance** | Android | `com.ogshare.app.performance` | Neomorphism primary, lightweight glass, restrained blur, blue/cyan edge glow | Mid-range/entry-level (**Samsung Galaxy A14 5G** ref.) | `Approved` (current M1 baseline visual direction) |
 | **OG Share Compatibility** | Android | `com.ogshare.app.compat` | Minimal GPU overhead, high-contrast flat/light-depth surfaces, efficient animations | Older/low-resource devices | `Proposed` |
 | **OG Share for iOS / iPadOS** | Apple | `com.ogshare.apple` | Native-inspired liquid glass (verified against actual iOS SDK availability) | iPhone / iPad via App Store / TestFlight | `Platform restricted` |
-| **OG Share for Windows** | Windows | `OGShare.Windows` (MSIX) | Windows-native Mica / Acrylic materials where supported | Windows 10/11 x64 & ARM64 | `Not implemented` |
-| **OG Share for macOS** | macOS | `com.ogshare.macos` (DMG/App) | Native macOS material rendering & sidebar conventions | Apple Silicon / Intel macOS | `Not implemented` |
-| **OG Share for Linux** | Linux | AppImage / Flatpak / DEB / RPM | Graceful transparency fallback across GNOME/KDE/Wayland/X11 | x64 / ARM64 Linux | `Not implemented` |
-| **OG Share Web Portal** | Web | Vercel-hosted Next.js App | CSS glass with graceful fallback & intelligent download selector | Modern browsers | `Not implemented` |
+| **OG Share for Windows** | Windows | `OGShare.Windows` (MSIX) | Windows-native Mica / Acrylic materials where supported | Windows 10/11 x64 & ARM64 | `Preview: local network only, unsigned (Electron)` |
+| **OG Share for macOS** | macOS | `com.ogshare.macos` (DMG/App) | Native macOS material rendering & sidebar conventions | Apple Silicon / Intel macOS | `Preview: local network only, unsigned (Electron)` |
+| **OG Share for Linux** | Linux | AppImage / Flatpak / DEB / RPM | Graceful transparency fallback across GNOME/KDE/Wayland/X11 | x64 / ARM64 Linux | `Preview: local network only, unsigned (Electron)` |
+| **OG Share Web Portal** | Web | Static site in `web/` | Glass-style CSS & intelligent download selector | Chrome tested; Firefox and Safari not tested | `Implemented, not deployed` |
 
 *(Note: Current M1 prototype package ID `com.aistudio.ogshare.kvrxnp` remains untouched until M2 edition-packaging authorization.)*
 
@@ -46,7 +46,7 @@ OG Share is **one product ecosystem** sharing a unified protocol and core transf
 ## 3. Infrastructure Separation
 
 ```text
-[OG Share Website — Vercel]
+[OG Share Website — static files]
    - Product portal, docs, demos, screenshots, release history
    - Intelligent platform detection & edition download selector
    - Fetches release metadata from GitHub Releases / Release API
@@ -70,4 +70,4 @@ Implemented today in this Android workspace (unchanged by this spec update):
 - Real `NsdManager` mDNS discovery (`_ogshare._tcp.`), real pure-Kotlin ISO QR encoder, Photo Picker/SAF Library, Room + DataStore persistence, active HyperSplit chunk planner & SHA-256 HyperVerify digest tool.
 - Automated unit & Robolectric tests passing.
 
-All M2–M15 items remain **Not implemented**.
+See [FEATURE_PARITY_TRACKER.md](FEATURE_PARITY_TRACKER.md) and [ONLINE_STATUS.md](ONLINE_STATUS.md) for the current state.
