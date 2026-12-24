@@ -6,7 +6,8 @@ import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
 import { NodeDatabase } from '../src/db-node.ts';
 import { Sessions } from '../src/sessions.ts';
-import { boot, call, newIdentity, onWorker, openRelay, pair, TestPeer, type Booted } from './helpers.ts';
+import { RATE, sendWhileClockJumps } from './clock-jump.ts';
+import { boot, call, newIdentity, onWorker, openRelay, pair, TestPeer, until, type Booted } from './helpers.ts';
 
 let server: Booted;
 before(async () => { server = await boot(); });
@@ -206,7 +207,7 @@ test('the relay forwards opaque frames only between ticket holders', async () =>
   const frame = Buffer.from([0, 1, 2, 255]);
   a.socket.send(frame);
   b.socket.send(frame);
-  while (!a.frames.length || !b.frames.length) await new Promise((r) => setTimeout(r, 5));
+  await until(() => a.frames.length && b.frames.length, 'a frame on both sides');
   assert.deepEqual(b.frames[0], frame);
   assert.equal(await (await openRelay(server, 'wrong')).closed, 4401);
   assert.equal(await (await openRelay(server, mine.payload.ticket)).closed, 4400, 'a lane cannot be hijacked');
@@ -269,10 +270,23 @@ test('the relay bandwidth cap holds and a slow receiver bounds memory', async ()
     await Promise.all([a.opened, b.opened]);
     const started = Date.now();
     for (let i = 0; i < 25; i++) a.socket.send(Buffer.alloc(100_000));
-    while (b.frames.length < 25) await new Promise((r) => setTimeout(r, 10));
+    await until(() => b.frames.length === 25, 'all frames');
     const seconds = (Date.now() - started) / 1000;
     assert.ok(seconds > 1 && seconds < 4, `2.5 MB took ${seconds}s`);
   } finally {
     await capped.close();
   }
 });
+
+for (const [change, jumpMs] of [['is steady', 0], ['is set back 5 ms', -5], ['is set back a minute', -60_000], ['is set forward 5 ms', 5], ['is set forward a minute', 60_000]] as const) {
+  test(`the relay speed limit holds and nothing stalls when the server clock ${change}`, async () => {
+    const seconds = 2.5;
+    const { bytes, longestWaitMs } = onWorker
+      ? await (await import('./worker-host.ts')).sendWhileClockJumpsInWorkerd(jumpMs, seconds)
+      : await sendWhileClockJumps(jumpMs, seconds);
+    const allowed = RATE * (1 + seconds); // A burst of one second, then the limit.
+    assert.ok(bytes <= allowed + 200_000, `${bytes} bytes sent, ${allowed} allowed`);
+    assert.ok(bytes >= allowed * 0.8, `only ${bytes} of ${allowed} bytes sent`);
+    assert.ok(longestWaitMs < 600, `the sender waited ${longestWaitMs} ms`);
+  });
+}

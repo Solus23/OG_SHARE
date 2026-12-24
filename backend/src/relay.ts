@@ -11,6 +11,7 @@ export const RELAY_MAX_LANES = 8;
 const TICKET_TTL_MS = 60_000;
 const HIGH_WATER = 2 * 1024 * 1024;
 const LOW_WATER = 512 * 1024;
+const REFILL_MS = 100;
 
 export const RELAY_CLOSE = { peerClosed: 4410, quota: 4429, badTicket: 4401, revoked: 4403, protocol: 4400 } as const;
 
@@ -28,8 +29,11 @@ interface Link {
   tickets: [string, string];
   createdAtMs: number;
   lanes: Map<number, Lane>;
+  /** Bytes that may be sent now under the speed limit. Below zero, senders wait. */
   budget: number;
-  budgetAtMs: number;
+  refill: ReturnType<typeof setTimeout> | undefined;
+  /** Senders paused by the speed limit, with the function that lets each continue. */
+  waiting: Map<PeerSocket, () => void>;
 }
 
 /** Row that counts every device together. Real device IDs are hexadecimal. */
@@ -51,7 +55,6 @@ export class Relay {
   private readonly links = new Map<string, Link>();
   private readonly tickets = new Map<string, { link: Link; side: Side }>();
   private readonly usage = new Map<string, number>();
-  private readonly throttledUntil = new WeakMap<PeerSocket, number>();
 
   constructor(config: Config, db: Database, metrics: Metrics, log: Logger) {
     this.config = config;
@@ -96,7 +99,8 @@ export class Relay {
       createdAtMs: Date.now(),
       lanes: new Map(),
       budget: this.config.relayMaxBytesPerSecond,
-      budgetAtMs: Date.now(),
+      refill: undefined,
+      waiting: new Map(),
     };
     this.links.set(link.id, link);
     this.tickets.set(link.tickets[0], { link, side: 0 });
@@ -161,17 +165,15 @@ export class Relay {
 
     // Backpressure: stop reading from the sender while the receiver is behind, so memory stays bounded.
     const maybeResume = () => {
-      if (from.isPaused && Date.now() >= (this.throttledUntil.get(from) ?? 0) && to.bufferedAmount < LOW_WATER) from.resume();
+      if (from.isPaused && !link.waiting.has(from) && to.bufferedAmount < LOW_WATER) from.resume();
     };
     to.send(data, { binary: true, compress: false }, maybeResume);
-    const wait = this.throttleMs(link, data.length);
-    if (wait > 0) {
-      this.throttledUntil.set(from, Date.now() + wait);
-      from.pause();
-      setTimeout(maybeResume, wait + 1);
-    } else if (to.bufferedAmount > HIGH_WATER) {
-      from.pause();
+    if (this.config.relayMaxBytesPerSecond > 0) {
+      link.budget -= data.length;
+      if (link.budget < 0) link.waiting.set(from, maybeResume);
+      this.refill(link);
     }
+    if (link.waiting.has(from) || to.bufferedAmount > HIGH_WATER) from.pause();
   }
 
   private overQuota(link: Link, limit: 'session' | 'device' | 'server'): void {
@@ -189,13 +191,24 @@ export class Relay {
     }
   }
 
-  private throttleMs(link: Link, bytes: number): number {
+  /**
+   * Restores the speed limit's budget, up to one second's worth. It counts timer ticks instead of reading a clock: on
+   * Cloudflare performance.now() equals Date.now(), so both jump when the server's clock is corrected. Timers do not run
+   * early in either runtime.
+   */
+  private refill(link: Link): void {
     const rate = this.config.relayMaxBytesPerSecond;
-    if (rate === 0) return 0;
-    const now = Date.now();
-    link.budget = Math.min(rate, link.budget + ((now - link.budgetAtMs) / 1000) * rate) - bytes;
-    link.budgetAtMs = now;
-    return link.budget >= 0 ? 0 : Math.ceil((-link.budget / rate) * 1000);
+    if (link.refill || link.budget >= rate) return;
+    link.refill = setTimeout(() => {
+      link.refill = undefined;
+      link.budget = Math.min(rate, link.budget + (rate * REFILL_MS) / 1000);
+      for (const [from, resume] of link.waiting) {
+        if (link.budget < 0) break; // Resuming can forward frames that were held back.
+        link.waiting.delete(from);
+        resume();
+      }
+      this.refill(link);
+    }, REFILL_MS);
   }
 
   private destroy(link: Link, code: number, reason: string): void {
