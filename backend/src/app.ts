@@ -298,6 +298,7 @@ export function createApp(config: Config, db: Database, log: Logger, fetcher?: t
     },
     close() {
       relay.flushUsage();
+      limiter.stop();
       db.close();
     },
   };

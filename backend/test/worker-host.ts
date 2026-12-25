@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { build } from 'esbuild';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+import type { LimitName } from '../src/ratelimit.ts';
 import type { sendWhileClockJumps } from './clock-jump.ts';
 import { addresses } from './helpers.ts';
 
@@ -38,15 +39,38 @@ export async function bootWorker(env: Record<string, string>, fetcher?: typeof f
   };
 }
 
+/** Runs a scenario inside workerd, whose clocks and timers differ from Node's. */
+async function runInWorkerd(contents: string, args: unknown): Promise<unknown> {
+  const host = new Miniflare(convertV4MiniflareOptions({ ...RUNTIME, script: await compile({ stdin: { contents, resolveDir: import.meta.dirname } }) } as any));
+  try {
+    const response = await fetch(await host.ready, { method: 'POST', body: JSON.stringify(args) });
+    return await response.json();
+  } finally {
+    await host.dispose();
+  }
+}
+
 /** Runs clock-jump.ts inside workerd, whose clocks and timers differ from Node's. */
 export async function sendWhileClockJumpsInWorkerd(...args: Parameters<typeof sendWhileClockJumps>): ReturnType<typeof sendWhileClockJumps> {
   const contents = `import { sendWhileClockJumps } from './clock-jump.ts';
     export default { fetch: async (request) => Response.json(await sendWhileClockJumps(...(await request.json()))) };`;
-  const host = new Miniflare(convertV4MiniflareOptions({ ...RUNTIME, script: await compile({ stdin: { contents, resolveDir: import.meta.dirname } }) } as any));
-  try {
-    const response = await fetch(await host.ready, { method: 'POST', body: JSON.stringify(args) });
-    return await response.json() as Awaited<ReturnType<typeof sendWhileClockJumps>>;
-  } finally {
-    await host.dispose();
-  }
+  return runInWorkerd(contents, args) as ReturnType<typeof sendWhileClockJumps>;
+}
+
+export type LimiterScenario = 'forward' | 'backward' | 'newAddress' | 'refill';
+
+/** Runs one limiter-clock-jump.ts scenario inside workerd. Returns the attempts the limiter allowed, or seconds. */
+export async function limiterScenarioInWorkerd(scenario: LimiterScenario, name: LimitName, attempts: number, jumpMs: number): Promise<number> {
+  const contents = `import { attemptsAfterForwardJump, attemptsAfterBackwardJump, attemptsOfNewAddressAfterBackwardJump, secondsUntilRefill } from './limiter-clock-jump.ts';
+    export default { fetch: async (request) => {
+      const [scenario, name, attempts, jumpMs] = await request.json();
+      const run = {
+        forward: () => attemptsAfterForwardJump(name, attempts, jumpMs),
+        backward: () => attemptsAfterBackwardJump(name, attempts, jumpMs),
+        newAddress: () => attemptsOfNewAddressAfterBackwardJump(name, jumpMs),
+        refill: () => secondsUntilRefill(name, attempts),
+      }[scenario];
+      return Response.json(await run());
+    } };`;
+  return runInWorkerd(contents, [scenario, name, attempts, jumpMs]) as Promise<number>;
 }
